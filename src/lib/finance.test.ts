@@ -6,6 +6,7 @@ import {
   computeDisciplineScore,
   computeResetSummary,
   computeVisionSummary,
+  computeWalletBalances,
   exportTransactionsToCsv,
   formatCurrency,
   parseCsvToTransactions,
@@ -236,5 +237,59 @@ describe('Pact financial engine', () => {
     expect(summary.achievedCount).toBe(1);
     expect(formatCurrency(50000, 'KES')).toBe('KES 50,000.00');
     expect(formatCurrency(50000, 'KES', true)).toBe('KES 50k');
+  });
+
+  it('tracks per-wallet balances and keeps internal transfers out of spending totals', () => {
+    const empty = createEmptyPactState();
+    const txs: Transaction[] = [
+      {
+        id: 'w1',
+        cycleKey: empty.settings.activeCycle,
+        kind: 'inflow',
+        title: 'Salary',
+        amount: 50000,
+        classification: 'income',
+        status: 'confirmed',
+        occurredOn: '2026-12-01',
+        walletId: 'w-bank',
+      },
+      {
+        id: 'w2',
+        cycleKey: empty.settings.activeCycle,
+        kind: 'transfer',
+        title: 'Bank to M-Pesa',
+        amount: 10000,
+        classification: 'savings',
+        status: 'confirmed',
+        occurredOn: '2026-12-02',
+        walletId: 'w-bank',
+        toWalletId: 'w-mpesa',
+        transferFee: 33,
+      },
+      {
+        id: 'w3',
+        cycleKey: empty.settings.activeCycle,
+        kind: 'outflow',
+        title: 'Groceries',
+        amount: 2000,
+        classification: 'essential',
+        status: 'paid',
+        occurredOn: '2026-12-03',
+        walletId: 'w-mpesa',
+      },
+    ];
+
+    const wallets = computeWalletBalances(empty.wallets, txs);
+    const bank = wallets.items.find((i) => i.wallet.id === 'w-bank');
+    const mpesa = wallets.items.find((i) => i.wallet.id === 'w-mpesa');
+
+    expect(bank?.balance).toBe(39967);
+    expect(mpesa?.balance).toBe(8000);
+    expect(wallets.totalBalance).toBe(47967);
+
+    // Transfer principal (10,000) is NOT counted as spending — only groceries (2,000) + fee (33)
+    const cash = computeCashSummary(txs, [], empty.settings);
+    expect(cash.totalInflows).toBe(50000);
+    expect(cash.totalOutflows).toBe(2033);
   });
 });

@@ -3,6 +3,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
   ArrowDownLeft,
+  ArrowLeftRight,
   ArrowUpRight,
   Check,
   Download,
@@ -39,7 +40,8 @@ export function LedgerView({ onOpenQuickLog }: LedgerViewProps) {
   const { currency, activeCycle, hideBalances } = state.settings;
 
   const [tab, setTab] = useState<'transactions' | 'bills'>('transactions');
-  const [kindFilter, setKindFilter] = useState<'all' | 'inflow' | 'outflow'>('all');
+  const [kindFilter, setKindFilter] = useState<'all' | 'inflow' | 'outflow' | 'transfer'>('all');
+  const [walletFilter, setWalletFilter] = useState<string>('all');
   const [query, setQuery] = useState('');
   const [showAddBill, setShowAddBill] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -53,6 +55,11 @@ export function LedgerView({ onOpenQuickLog }: LedgerViewProps) {
   const mask = (amount: number, compact = false) =>
     hideBalances ? `${currency} •••••` : formatCurrency(amount, currency, compact);
 
+  const walletMap = useMemo(
+    () => new Map(state.wallets.map((w) => [w.id, w.name])),
+    [state.wallets]
+  );
+
   const cycleTransactions = useMemo(
     () => state.transactions.filter((t) => t.cycleKey === activeCycle),
     [state.transactions, activeCycle]
@@ -62,10 +69,14 @@ export function LedgerView({ onOpenQuickLog }: LedgerViewProps) {
     const q = query.trim().toLowerCase();
     return cycleTransactions.filter((tx) => {
       if (kindFilter !== 'all' && tx.kind !== kindFilter) return false;
+      if (walletFilter !== 'all') {
+        const txWallet = tx.walletId ?? state.wallets[0]?.id;
+        if (txWallet !== walletFilter && tx.toWalletId !== walletFilter) return false;
+      }
       if (q && !`${tx.title} ${tx.notes ?? ''}`.toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [cycleTransactions, kindFilter, query]);
+  }, [cycleTransactions, kindFilter, walletFilter, query, state.wallets]);
 
   const handleExportCsv = () => {
     if (cycleTransactions.length === 0) return;
@@ -205,6 +216,35 @@ export function LedgerView({ onOpenQuickLog }: LedgerViewProps) {
             </div>
           </div>
 
+          {/* Wallet Filter Pills */}
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+            <button
+              type="button"
+              onClick={() => setWalletFilter('all')}
+              className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold ${
+                walletFilter === 'all'
+                  ? 'bg-[#0B0F17] text-white'
+                  : 'bg-white border border-slate-200/80 text-slate-500'
+              }`}
+            >
+              All Wallets
+            </button>
+            {state.wallets.map((w) => (
+              <button
+                key={w.id}
+                type="button"
+                onClick={() => setWalletFilter(w.id)}
+                className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold ${
+                  walletFilter === w.id
+                    ? 'bg-[#0B0F17] text-white'
+                    : 'bg-white border border-slate-200/80 text-slate-500'
+                }`}
+              >
+                {w.name}
+              </button>
+            ))}
+          </div>
+
           {/* Quiet Search + Filter */}
           <div className="flex items-center gap-2">
             <div className="relative flex-1">
@@ -218,16 +258,16 @@ export function LedgerView({ onOpenQuickLog }: LedgerViewProps) {
               />
             </div>
             <div className="inline-flex bg-white border border-slate-200/80 rounded-2xl p-1">
-              {(['all', 'inflow', 'outflow'] as const).map((k) => (
+              {(['all', 'inflow', 'outflow', 'transfer'] as const).map((k) => (
                 <button
                   key={k}
                   type="button"
                   onClick={() => setKindFilter(k)}
-                  className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold capitalize ${
+                  className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold ${
                     kindFilter === k ? 'bg-slate-900 text-white' : 'text-slate-500'
                   }`}
                 >
-                  {k === 'all' ? 'All' : k === 'inflow' ? 'In' : 'Out'}
+                  {k === 'all' ? 'All' : k === 'inflow' ? 'In' : k === 'outflow' ? 'Out' : 'Move'}
                 </button>
               ))}
             </div>
@@ -240,60 +280,77 @@ export function LedgerView({ onOpenQuickLog }: LedgerViewProps) {
                 No transactions for {formatCycleLabel(activeCycle)}.
               </div>
             ) : (
-              filtered.map((tx) => (
-                <div
-                  key={tx.id}
-                  className="px-4 py-3.5 flex items-center justify-between gap-3 group"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div
-                      className={`h-9 w-9 rounded-xl flex items-center justify-center shrink-0 ${
-                        tx.kind === 'inflow'
-                          ? 'bg-emerald-50 text-emerald-600'
-                          : 'bg-slate-100 text-slate-600'
-                      }`}
-                    >
-                      {tx.kind === 'inflow' ? (
-                        <ArrowDownLeft className="w-4 h-4" />
-                      ) : (
-                        <ArrowUpRight className="w-4 h-4" />
-                      )}
+              filtered.map((tx) => {
+                const wLabel = tx.walletId ? walletMap.get(tx.walletId) : state.wallets[0]?.name;
+                const destLabel = tx.toWalletId ? walletMap.get(tx.toWalletId) : null;
+                return (
+                  <div
+                    key={tx.id}
+                    className="px-4 py-3.5 flex items-center justify-between gap-3 group"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div
+                        className={`h-9 w-9 rounded-xl flex items-center justify-center shrink-0 ${
+                          tx.kind === 'inflow'
+                            ? 'bg-emerald-50 text-emerald-600'
+                            : tx.kind === 'transfer'
+                              ? 'bg-indigo-50 text-indigo-600'
+                              : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
+                        {tx.kind === 'inflow' ? (
+                          <ArrowDownLeft className="w-4 h-4" />
+                        ) : tx.kind === 'transfer' ? (
+                          <ArrowLeftRight className="w-4 h-4" />
+                        ) : (
+                          <ArrowUpRight className="w-4 h-4" />
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-slate-900 truncate">{tx.title}</p>
+                        <p className="text-[11px] text-slate-400 truncate">
+                          {tx.kind === 'transfer' && destLabel
+                            ? `${wLabel ?? 'Wallet'} to ${destLabel}`
+                            : wLabel ?? 'Wallet'}{' '}
+                          · <span className="font-mono-num">{tx.occurredOn}</span>
+                        </p>
+                      </div>
                     </div>
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium text-slate-900 truncate">{tx.title}</p>
-                      <p className="text-[11px] text-slate-400 font-mono-num">{tx.occurredOn}</p>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <p
+                        className={`font-mono-num text-sm font-semibold ${
+                          tx.kind === 'inflow'
+                            ? 'text-emerald-600'
+                            : tx.kind === 'transfer'
+                              ? 'text-indigo-600'
+                              : 'text-slate-900'
+                        }`}
+                      >
+                        {tx.kind === 'inflow' ? '+' : tx.kind === 'transfer' ? '' : '-'}
+                        {mask(tx.amount)}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const ok = await confirm({
+                            title: 'Delete transaction?',
+                            description: `Remove "${tx.title}"?`,
+                            confirmLabel: 'Delete',
+                            tone: 'danger',
+                          });
+                          if (!ok) return;
+                          deleteTransaction(tx.id);
+                          toast({ title: 'Deleted', description: tx.title, tone: 'info' });
+                        }}
+                        className="p-1.5 text-slate-300 hover:text-rose-500"
+                        aria-label={`Delete ${tx.title}`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <p
-                      className={`font-mono-num text-sm font-semibold ${
-                        tx.kind === 'inflow' ? 'text-emerald-600' : 'text-slate-900'
-                      }`}
-                    >
-                      {tx.kind === 'inflow' ? '+' : '-'}
-                      {mask(tx.amount)}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        const ok = await confirm({
-                          title: 'Delete transaction?',
-                          description: `Remove "${tx.title}"?`,
-                          confirmLabel: 'Delete',
-                          tone: 'danger',
-                        });
-                        if (!ok) return;
-                        deleteTransaction(tx.id);
-                        toast({ title: 'Deleted', description: tx.title, tone: 'info' });
-                      }}
-                      className="p-1.5 text-slate-300 hover:text-rose-500"
-                      aria-label={`Delete ${tx.title}`}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         </>

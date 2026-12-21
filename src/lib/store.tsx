@@ -3,7 +3,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from './supabase/client';
-import { createEmptyPactState, shiftCycleKey } from './seed';
+import { createDefaultWallets, createEmptyPactState, shiftCycleKey } from './seed';
 import type {
   CooldownItem,
   DebtItem,
@@ -15,6 +15,7 @@ import type {
   SynkWishlistBridgeItem,
   Transaction,
   VisionItem,
+  Wallet,
 } from './types';
 
 const LEGACY_STORAGE_KEY = 'pact_state_v1';
@@ -35,6 +36,10 @@ interface PactContextValue {
   signInWithPassword: (email: string, password: string) => Promise<string | null>;
   signUpWithPassword: (email: string, password: string, username: string) => Promise<string | null>;
   signOut: () => Promise<void>;
+  // Wallets
+  addWallet: (wallet: Omit<Wallet, 'id'>) => void;
+  updateWallet: (walletId: string, patch: Partial<Omit<Wallet, 'id'>>) => void;
+  deleteWallet: (walletId: string) => void;
   // Transactions & Cycles
   addTransaction: (tx: Omit<Transaction, 'id'>) => void;
   importTransactions: (txs: Omit<Transaction, 'id'>[]) => void;
@@ -94,6 +99,8 @@ function normalizeState(raw: Partial<PactState> | null | undefined): PactState {
   if (!raw || typeof raw !== 'object') return empty;
   return {
     settings: { ...empty.settings, ...(raw.settings ?? {}) },
+    wallets:
+      Array.isArray(raw.wallets) && raw.wallets.length > 0 ? raw.wallets : createDefaultWallets(),
     transactions: Array.isArray(raw.transactions) ? raw.transactions : [],
     resetPlan: raw.resetPlan ?? empty.resetPlan,
     debts: Array.isArray(raw.debts) ? raw.debts : [],
@@ -269,6 +276,30 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
     cloudLoadedRef.current = false;
     setUser(null);
     setCloudSyncStatus('local');
+  }, []);
+
+  const addWallet = useCallback((wallet: Omit<Wallet, 'id'>) => {
+    setState((prev) => ({
+      ...prev,
+      wallets: [...prev.wallets, { ...wallet, id: makeId('w') }],
+    }));
+  }, []);
+
+  const updateWallet = useCallback((walletId: string, patch: Partial<Omit<Wallet, 'id'>>) => {
+    setState((prev) => ({
+      ...prev,
+      wallets: prev.wallets.map((w) => (w.id === walletId ? { ...w, ...patch } : w)),
+    }));
+  }, []);
+
+  const deleteWallet = useCallback((walletId: string) => {
+    setState((prev) => {
+      if (prev.wallets.length <= 1) return prev;
+      return {
+        ...prev,
+        wallets: prev.wallets.filter((w) => w.id !== walletId),
+      };
+    });
   }, []);
 
   const addTransaction = useCallback((tx: Omit<Transaction, 'id'>) => {
@@ -719,6 +750,9 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
       signInWithPassword,
       signUpWithPassword,
       signOut,
+      addWallet,
+      updateWallet,
+      deleteWallet,
       addTransaction,
       importTransactions,
       deleteTransaction,
@@ -766,6 +800,9 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
       signInWithPassword,
       signUpWithPassword,
       signOut,
+      addWallet,
+      updateWallet,
+      deleteWallet,
       addTransaction,
       importTransactions,
       deleteTransaction,

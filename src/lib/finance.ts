@@ -7,6 +7,7 @@ import type {
   ResetPlan,
   Transaction,
   VisionItem,
+  Wallet,
 } from './types';
 
 export function formatCurrency(amount: number, currency = 'KES', compact = false): string {
@@ -52,7 +53,12 @@ export function computeCashSummary(
     .reduce((sum, t) => sum + t.amount, 0);
 
   const realizedOutflows = cycleTx.filter((t) => t.kind === 'outflow' && t.status !== 'deferred');
-  const totalOutflows = realizedOutflows.reduce((sum, t) => sum + t.amount, 0);
+  const transferFees = cycleTx
+    .filter((t) => t.kind === 'transfer' && (t.transferFee ?? 0) > 0)
+    .reduce((sum, t) => sum + (t.transferFee ?? 0), 0);
+  const totalOutflows = Number(
+    (realizedOutflows.reduce((sum, t) => sum + t.amount, 0) + transferFees).toFixed(2)
+  );
 
   const byClass = (cls: Transaction['classification']) =>
     realizedOutflows.filter((t) => t.classification === cls).reduce((sum, t) => sum + t.amount, 0);
@@ -98,6 +104,48 @@ export function computeCashSummary(
     dailySafeSpend,
     burnRatio,
   };
+}
+
+export interface WalletBalance {
+  wallet: Wallet;
+  balance: number;
+}
+
+export function computeWalletBalances(
+  wallets: Wallet[],
+  transactions: Transaction[]
+): { items: WalletBalance[]; totalBalance: number } {
+  const balances = new Map<string, number>();
+  for (const w of wallets) {
+    balances.set(w.id, w.openingBalance);
+  }
+
+  const defaultWalletId = wallets[0]?.id;
+
+  for (const tx of transactions) {
+    if (tx.status === 'deferred') continue;
+    const sourceId = tx.walletId && balances.has(tx.walletId) ? tx.walletId : defaultWalletId;
+    if (!sourceId) continue;
+
+    if (tx.kind === 'inflow') {
+      balances.set(sourceId, (balances.get(sourceId) ?? 0) + tx.amount);
+    } else if (tx.kind === 'outflow') {
+      balances.set(sourceId, (balances.get(sourceId) ?? 0) - tx.amount);
+    } else if (tx.kind === 'transfer') {
+      const fee = tx.transferFee ?? 0;
+      balances.set(sourceId, (balances.get(sourceId) ?? 0) - (tx.amount + fee));
+      if (tx.toWalletId && balances.has(tx.toWalletId)) {
+        balances.set(tx.toWalletId, (balances.get(tx.toWalletId) ?? 0) + tx.amount);
+      }
+    }
+  }
+
+  const items = wallets.map((wallet) => ({
+    wallet,
+    balance: Number((balances.get(wallet.id) ?? 0).toFixed(2)),
+  }));
+  const totalBalance = Number(items.reduce((sum, i) => sum + i.balance, 0).toFixed(2));
+  return { items, totalBalance };
 }
 
 export interface DailySpendPoint {

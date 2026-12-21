@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { X } from 'lucide-react';
+import { ArrowRight, X } from 'lucide-react';
 import { formatCurrency } from '@/lib/finance';
 import { usePact } from '@/lib/store';
 import { useFeedback } from '@/components/ui/FeedbackProvider';
@@ -14,13 +14,13 @@ interface QuickLogModalProps {
 
 const OUTFLOW_CLASSES: { value: TransactionClassification; label: string }[] = [
   { value: 'essential', label: 'Essential' },
-  { value: 'upgrade', label: 'Tier Upgrade' },
-  { value: 'shock', label: 'Unplanned Shock' },
-  { value: 'family', label: 'Family Support' },
-  { value: 'growth', label: 'Launch / Growth' },
-  { value: 'savings', label: 'Vault / MMF' },
-  { value: 'debt_repayment', label: 'Debt Repayment' },
-  { value: 'flex', label: 'Flex / Lifestyle' },
+  { value: 'upgrade', label: 'Upgrade' },
+  { value: 'shock', label: 'Emergency' },
+  { value: 'family', label: 'Family' },
+  { value: 'growth', label: 'Growth' },
+  { value: 'savings', label: 'Savings' },
+  { value: 'debt_repayment', label: 'Debt Payment' },
+  { value: 'flex', label: 'Personal' },
 ];
 
 const INFLOW_CLASSES: { value: TransactionClassification; label: string }[] = [
@@ -31,9 +31,16 @@ const INFLOW_CLASSES: { value: TransactionClassification; label: string }[] = [
 export function QuickLogModal({ open, onClose }: QuickLogModalProps) {
   const { state, addTransaction } = usePact();
   const { toast } = useFeedback();
+
+  const defaultFrom = state.wallets[0]?.id ?? 'w-mpesa';
+  const defaultTo = state.wallets[1]?.id ?? state.wallets[0]?.id ?? 'w-cash';
+
   const [kind, setKind] = useState<TransactionKind>('outflow');
   const [title, setTitle] = useState('');
   const [amount, setAmount] = useState('');
+  const [transferFee, setTransferFee] = useState('');
+  const [walletId, setWalletId] = useState<string>(defaultFrom);
+  const [toWalletId, setToWalletId] = useState<string>(defaultTo);
   const [classification, setClassification] = useState<TransactionClassification>('essential');
   const [status, setStatus] = useState<TransactionStatus>('paid');
   const [occurredOn, setOccurredOn] = useState(() => new Date().toISOString().slice(0, 10));
@@ -45,34 +52,82 @@ export function QuickLogModal({ open, onClose }: QuickLogModalProps) {
 
   const handleKindChange = (nextKind: TransactionKind) => {
     setKind(nextKind);
-    setClassification(nextKind === 'outflow' ? 'essential' : 'income');
-    setStatus(nextKind === 'outflow' ? 'paid' : 'confirmed');
+    if (nextKind === 'outflow') {
+      setClassification('essential');
+      setStatus('paid');
+    } else if (nextKind === 'inflow') {
+      setClassification('income');
+      setStatus('confirmed');
+    } else {
+      setClassification('savings');
+      setStatus('confirmed');
+    }
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const numericAmount = Number(amount);
-    if (!title.trim() || !Number.isFinite(numericAmount) || numericAmount <= 0) return;
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0) return;
 
-    addTransaction({
-      cycleKey: state.settings.activeCycle,
-      kind,
-      title: title.trim(),
-      amount: numericAmount,
-      classification,
-      status,
-      occurredOn,
-      notes: notes.trim() || undefined,
-    });
+    const fromWallet = state.wallets.find((w) => w.id === walletId) ?? state.wallets[0];
+    const destWallet = state.wallets.find((w) => w.id === toWalletId);
 
-    toast({
-      title: kind === 'inflow' ? 'Inflow recorded' : 'Outflow recorded',
-      description: `${title.trim()} · ${formatCurrency(numericAmount, state.settings.currency)}`,
-      tone: 'success',
-    });
+    if (kind === 'transfer') {
+      if (!fromWallet || !destWallet || fromWallet.id === destWallet.id) {
+        toast({
+          title: 'Choose two different wallets',
+          description: 'Select a different source and destination wallet.',
+          tone: 'warning',
+        });
+        return;
+      }
+
+      const fee = Math.max(0, Number(transferFee) || 0);
+      const label = title.trim() || `${fromWallet.name} to ${destWallet.name}`;
+
+      addTransaction({
+        cycleKey: state.settings.activeCycle,
+        kind: 'transfer',
+        title: label,
+        amount: numericAmount,
+        classification: 'savings',
+        status: 'confirmed',
+        occurredOn,
+        walletId: fromWallet.id,
+        toWalletId: destWallet.id,
+        transferFee: fee > 0 ? fee : undefined,
+        notes: notes.trim() || undefined,
+      });
+
+      toast({
+        title: 'Transfer recorded',
+        description: `${fromWallet.name} to ${destWallet.name} · ${formatCurrency(numericAmount, state.settings.currency)}`,
+        tone: 'success',
+      });
+    } else {
+      if (!title.trim()) return;
+      addTransaction({
+        cycleKey: state.settings.activeCycle,
+        kind,
+        title: title.trim(),
+        amount: numericAmount,
+        classification,
+        status,
+        occurredOn,
+        walletId: fromWallet?.id,
+        notes: notes.trim() || undefined,
+      });
+
+      toast({
+        title: kind === 'inflow' ? 'Inflow recorded' : 'Outflow recorded',
+        description: `${title.trim()} (${fromWallet?.name ?? 'Wallet'}) · ${formatCurrency(numericAmount, state.settings.currency)}`,
+        tone: 'success',
+      });
+    }
 
     setTitle('');
     setAmount('');
+    setTransferFee('');
     setNotes('');
     onClose();
   };
@@ -86,127 +141,172 @@ export function QuickLogModal({ open, onClose }: QuickLogModalProps) {
       onClick={onClose}
     >
       <div
-        className="w-full sm:max-w-md bg-white border-t sm:border border-slate-200 rounded-t-3xl sm:rounded-3xl overflow-hidden shadow-2xl safe-bottom animate-pact-in"
+        className="w-full sm:max-w-md bg-white border-t sm:border border-slate-200 rounded-t-[28px] sm:rounded-[28px] overflow-hidden shadow-2xl safe-bottom animate-pact-in"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100">
-          <div>
-            <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-emerald-600">
-              Ledger Entry
-            </p>
-            <h2 className="text-base font-bold text-slate-900">Record Movement</h2>
-          </div>
+        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
+          <h2 className="text-base font-bold text-slate-900">Record</h2>
           <button
             type="button"
             onClick={onClose}
-            className="h-8 w-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-500 hover:bg-slate-200 transition-colors"
+            className="h-8 w-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-500 hover:bg-slate-200"
             aria-label="Close"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
-          <div className="grid grid-cols-2 p-1 rounded-2xl bg-slate-100">
-            <button
-              type="button"
-              onClick={() => handleKindChange('outflow')}
-              className={`py-2 text-xs font-bold rounded-xl transition-all ${
-                kind === 'outflow' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'
-              }`}
-            >
-              Outflow
-            </button>
-            <button
-              type="button"
-              onClick={() => handleKindChange('inflow')}
-              className={`py-2 text-xs font-bold rounded-xl transition-all ${
-                kind === 'inflow' ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-500'
-              }`}
-            >
-              Inflow
-            </button>
+        <form onSubmit={handleSubmit} className="p-5 space-y-4">
+          {/* 3-Way Segmented Control */}
+          <div className="grid grid-cols-3 p-1 rounded-2xl bg-slate-100">
+            {(['outflow', 'inflow', 'transfer'] as const).map((k) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => handleKindChange(k)}
+                className={`py-2 text-xs font-semibold rounded-xl capitalize transition-all ${
+                  kind === k ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
+                }`}
+              >
+                {k === 'outflow' ? 'Spend' : k === 'inflow' ? 'Income' : 'Transfer'}
+              </button>
+            ))}
           </div>
 
+          {/* Amount */}
           <div>
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
-              Amount ({state.settings.currency})
-            </label>
             <input
               type="number"
               inputMode="decimal"
               step="0.01"
               min="0"
               required
-              placeholder="0.00"
+              placeholder={`0.00 ${state.settings.currency}`}
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
-              className="w-full px-4 py-3 text-2xl font-mono-num font-bold bg-slate-50 border border-slate-200 rounded-2xl text-slate-900 placeholder:text-slate-300 focus:outline-none focus:border-slate-900"
+              className="w-full px-4 py-3.5 text-2xl font-mono-num font-bold bg-slate-50 rounded-2xl text-slate-900 placeholder:text-slate-300 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
             />
           </div>
 
-          <div>
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
-              Description
-            </label>
-            <input
-              type="text"
-              required
-              placeholder="e.g. Groceries, Rent, Salary"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              className="w-full px-4 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-slate-900"
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
-                Classification
-              </label>
-              <select
-                value={classification}
-                onChange={(e) => setClassification(e.target.value as TransactionClassification)}
-                className="w-full px-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-slate-900"
-              >
-                {classOptions.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
-                Date
-              </label>
+          {/* Wallet Selector */}
+          {kind === 'transfer' ? (
+            <div className="space-y-3">
+              <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+                <select
+                  value={walletId}
+                  onChange={(e) => setWalletId(e.target.value)}
+                  className="px-3 py-2.5 text-sm font-medium bg-slate-50 rounded-xl text-slate-900 focus:outline-none"
+                  aria-label="From wallet"
+                >
+                  {state.wallets.map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.name}
+                    </option>
+                  ))}
+                </select>
+                <ArrowRight className="w-4 h-4 text-slate-400" />
+                <select
+                  value={toWalletId}
+                  onChange={(e) => setToWalletId(e.target.value)}
+                  className="px-3 py-2.5 text-sm font-medium bg-slate-50 rounded-xl text-slate-900 focus:outline-none"
+                  aria-label="To wallet"
+                >
+                  {state.wallets.map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  placeholder={`Fee (${state.settings.currency}, opt)`}
+                  value={transferFee}
+                  onChange={(e) => setTransferFee(e.target.value)}
+                  className="px-3.5 py-2.5 text-sm font-mono-num bg-slate-50 rounded-xl focus:outline-none"
+                />
+                <input
+                  type="date"
+                  value={occurredOn}
+                  onChange={(e) => setOccurredOn(e.target.value)}
+                  className="px-3 py-2.5 text-sm font-mono-num bg-slate-50 rounded-xl focus:outline-none"
+                />
+              </div>
               <input
-                type="date"
-                value={occurredOn}
-                onChange={(e) => setOccurredOn(e.target.value)}
-                className="w-full px-3 py-2.5 text-sm font-mono-num bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-slate-900"
+                type="text"
+                placeholder="Note (optional, e.g. ATM withdrawal)"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                className="w-full px-3.5 py-2.5 text-sm bg-slate-50 rounded-xl focus:outline-none"
               />
             </div>
-          </div>
+          ) : (
+            <>
+              {/* Wallet Pills */}
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                {state.wallets.map((w) => (
+                  <button
+                    key={w.id}
+                    type="button"
+                    onClick={() => setWalletId(w.id)}
+                    className={`shrink-0 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors ${
+                      walletId === w.id
+                        ? 'bg-[#0B0F17] text-white'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80'
+                    }`}
+                  >
+                    {w.name}
+                  </button>
+                ))}
+              </div>
 
-          <div>
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
-              Note (Optional)
-            </label>
-            <input
-              type="text"
-              placeholder="Context or deferral note"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              className="w-full px-4 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-slate-900"
-            />
-          </div>
+              <input
+                type="text"
+                required
+                placeholder="Description (e.g. Groceries, Rent, Salary)"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                className="w-full px-3.5 py-2.5 text-sm bg-slate-50 rounded-xl text-slate-900 placeholder:text-slate-400 focus:outline-none"
+              />
+
+              <div className="grid grid-cols-2 gap-2">
+                <select
+                  value={classification}
+                  onChange={(e) => setClassification(e.target.value as TransactionClassification)}
+                  className="px-3 py-2.5 text-sm bg-slate-50 rounded-xl text-slate-900 focus:outline-none"
+                >
+                  {classOptions.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="date"
+                  value={occurredOn}
+                  onChange={(e) => setOccurredOn(e.target.value)}
+                  className="px-3 py-2.5 text-sm font-mono-num bg-slate-50 rounded-xl text-slate-900 focus:outline-none"
+                />
+              </div>
+
+              <input
+                type="text"
+                placeholder="Note (optional)"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                className="w-full px-3.5 py-2.5 text-sm bg-slate-50 rounded-xl text-slate-900 placeholder:text-slate-400 focus:outline-none"
+              />
+            </>
+          )}
 
           <button
             type="submit"
-            className="w-full py-3.5 rounded-2xl bg-[#0B0F17] text-white text-sm font-bold tracking-tight hover:bg-slate-800 active:scale-[0.99] transition-all shadow-lg shadow-slate-900/15"
+            className="w-full py-3.5 rounded-2xl bg-[#0B0F17] text-white text-sm font-bold tracking-tight hover:bg-slate-800 active:scale-[0.99] transition-all"
           >
-            Commit to Ledger
+            {kind === 'transfer' ? 'Move Money' : 'Save'}
           </button>
         </form>
       </div>

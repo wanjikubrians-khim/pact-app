@@ -1,4 +1,13 @@
-import type { PactState } from './types';
+import type { PactState, Wallet } from './types';
+
+export function createDefaultWallets(): Wallet[] {
+  return [
+    { id: 'w-mpesa', name: 'M-Pesa', type: 'mpesa', openingBalance: 0 },
+    { id: 'w-cash', name: 'Cash', type: 'cash', openingBalance: 0 },
+    { id: 'w-bank', name: 'Bank', type: 'bank', openingBalance: 0 },
+    { id: 'w-mmf', name: 'MMF Vault', type: 'mmf', openingBalance: 0 },
+  ];
+}
 
 export function getCurrentCycleKey(): string {
   const now = new Date();
@@ -40,6 +49,7 @@ export function createEmptyPactState(): PactState {
       synkBridgeEnabled: false,
       hideBalances: false,
     },
+    wallets: createDefaultWallets(),
     transactions: [],
     resetPlan: {
       id: `reset-${cycleKey}`,

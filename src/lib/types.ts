@@ -1,4 +1,13 @@
-export type TransactionKind = 'inflow' | 'outflow';
+export type TransactionKind = 'inflow' | 'outflow' | 'transfer';
+
+export type WalletType = 'mpesa' | 'cash' | 'bank' | 'mmf' | 'other';
+
+export interface Wallet {
+  id: string;
+  name: string;
+  type: WalletType;
+  openingBalance: number;
+}
 
 export type TransactionClassification =
   | 'income'
@@ -23,6 +32,9 @@ export interface Transaction {
   classification: TransactionClassification;
   status: TransactionStatus;
   occurredOn: string; // YYYY-MM-DD
+  walletId?: string;
+  toWalletId?: string;
+  transferFee?: number;
   notes?: string;
 }
 
@@ -133,6 +145,7 @@ export interface SynkWishlistBridgeItem {
 
 export interface PactState {
   settings: PactSettings;
+  wallets: Wallet[];
   transactions: Transaction[];
   resetPlan: ResetPlan;
   debts: DebtItem[];
