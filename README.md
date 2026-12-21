@@ -33,7 +33,10 @@ Built mobile-first as an installable Progressive Web App (PWA) for iOS and Andro
    ```bash
    cp .env.example .env.local
    ```
-2. Execute [`supabase/schema.sql`](supabase/schema.sql) in the Supabase SQL Editor.
+2. Push database migrations using the Supabase CLI:
+   ```bash
+   supabase db push --include-all
+   ```
 3. Push to `dev` or `main` to trigger GitHub Actions verification (`typecheck`, `lint`, `test`, `build`).
 
 ## Mobile Installation (PWA)

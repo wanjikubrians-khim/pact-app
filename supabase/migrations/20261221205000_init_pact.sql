@@ -1,12 +1,6 @@
 -- ==============================================================================
--- PACT DATABASE SCHEMA
--- Personal Finance, Zero-Based Payday Reset, Debt Wipeout & Vision Board
---
--- COMPATIBILITY:
---   - Shares auth.users and public.profiles with Synk when deployed in the same
---     Supabase project (one account signs into both apps).
---   - 100% standalone: zero hard foreign keys to Synk tables.
---   - All Pact tables are prefixed with pact_ and protected by strict RLS.
+-- Migration: Initialize Pact Tables, RLS Policies, Workspace Sync & Synk Bridge
+-- Standalone & Synk-compatible (shares auth.users and public.profiles safely).
 -- ==============================================================================
 
 create extension if not exists "pgcrypto";
@@ -54,7 +48,7 @@ end $$;
 create table if not exists public.pact_settings (
   user_id uuid references auth.users on delete cascade primary key,
   currency text not null default 'KES',
-  net_monthly_income numeric(14, 2) not null default 50000,
+  net_monthly_income numeric(14, 2) not null default 0,
   payday_day int not null default 28 check (payday_day between 1 and 31),
   survival_threshold numeric(14, 2) not null default 2500,
   active_cycle text not null default '2026-12',
@@ -65,10 +59,18 @@ create table if not exists public.pact_settings (
 
 alter table public.pact_settings enable row level security;
 
-create policy pact_settings_all_own on public.pact_settings
-  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+do $$
+begin
+  if not exists (
+    select 1 from pg_policies
+    where schemaname = 'public' and tablename = 'pact_settings' and policyname = 'pact_settings_all_own'
+  ) then
+    create policy pact_settings_all_own on public.pact_settings
+      for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+  end if;
+end $$;
 
--- 3. LEDGER TRANSACTIONS (Inflows & Outflows)
+-- 3. LEDGER TRANSACTIONS
 create table if not exists public.pact_transactions (
   id uuid default gen_random_uuid() primary key,
   user_id uuid references auth.users on delete cascade not null,
@@ -101,10 +103,18 @@ create index if not exists idx_pact_transactions_user_cycle
 
 alter table public.pact_transactions enable row level security;
 
-create policy pact_transactions_all_own on public.pact_transactions
-  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+do $$
+begin
+  if not exists (
+    select 1 from pg_policies
+    where schemaname = 'public' and tablename = 'pact_transactions' and policyname = 'pact_transactions_all_own'
+  ) then
+    create policy pact_transactions_all_own on public.pact_transactions
+      for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+  end if;
+end $$;
 
--- 4. ZERO-BASED PAYDAY RESET PLANS
+-- 4. ZERO-BASED PAYDAY RESET PLANS & BUCKETS
 create table if not exists public.pact_reset_plans (
   id uuid default gen_random_uuid() primary key,
   user_id uuid references auth.users on delete cascade not null,
@@ -119,8 +129,16 @@ create table if not exists public.pact_reset_plans (
 
 alter table public.pact_reset_plans enable row level security;
 
-create policy pact_reset_plans_all_own on public.pact_reset_plans
-  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+do $$
+begin
+  if not exists (
+    select 1 from pg_policies
+    where schemaname = 'public' and tablename = 'pact_reset_plans' and policyname = 'pact_reset_plans_all_own'
+  ) then
+    create policy pact_reset_plans_all_own on public.pact_reset_plans
+      for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+  end if;
+end $$;
 
 create table if not exists public.pact_reset_buckets (
   id uuid default gen_random_uuid() primary key,
@@ -137,8 +155,16 @@ create table if not exists public.pact_reset_buckets (
 
 alter table public.pact_reset_buckets enable row level security;
 
-create policy pact_reset_buckets_all_own on public.pact_reset_buckets
-  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+do $$
+begin
+  if not exists (
+    select 1 from pg_policies
+    where schemaname = 'public' and tablename = 'pact_reset_buckets' and policyname = 'pact_reset_buckets_all_own'
+  ) then
+    create policy pact_reset_buckets_all_own on public.pact_reset_buckets
+      for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+  end if;
+end $$;
 
 -- 5. ACTIVE DEBT WIPEOUT TRACKER
 create table if not exists public.pact_debts (
@@ -157,8 +183,16 @@ create table if not exists public.pact_debts (
 
 alter table public.pact_debts enable row level security;
 
-create policy pact_debts_all_own on public.pact_debts
-  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+do $$
+begin
+  if not exists (
+    select 1 from pg_policies
+    where schemaname = 'public' and tablename = 'pact_debts' and policyname = 'pact_debts_all_own'
+  ) then
+    create policy pact_debts_all_own on public.pact_debts
+      for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+  end if;
+end $$;
 
 -- 6. VISION BOARD & TIERED UPGRADES
 create table if not exists public.pact_vision_items (
@@ -169,21 +203,29 @@ create table if not exists public.pact_vision_items (
   category text not null default 'home',
   target_amount numeric(14, 2) not null check (target_amount >= 0),
   saved_amount numeric(14, 2) not null default 0 check (saved_amount >= 0),
-  target_horizon text not null default 'Q1 2027',
+  target_horizon text not null default '2027',
   status text not null default 'funding' check (status in ('dreaming', 'funding', 'locked', 'achieved', 'deferred')),
   rationale text,
-  mood_tone text not null default 'pine',
-  -- Optional soft link to Synk wishlist_items (no FK constraint so Pact works standalone)
+  mood_tone text not null default 'emerald',
+  image_url text,
   synk_wishlist_id uuid,
   created_at timestamptz default timezone('utc'::text, now()) not null
 );
 
 alter table public.pact_vision_items enable row level security;
 
-create policy pact_vision_items_all_own on public.pact_vision_items
-  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+do $$
+begin
+  if not exists (
+    select 1 from pg_policies
+    where schemaname = 'public' and tablename = 'pact_vision_items' and policyname = 'pact_vision_items_all_own'
+  ) then
+    create policy pact_vision_items_all_own on public.pact_vision_items
+      for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+  end if;
+end $$;
 
--- 7. DISCIPLINE PACTS (Personal Financial Rules & Streaks)
+-- 7. DISCIPLINE PACTS
 create table if not exists public.pact_rules (
   id uuid default gen_random_uuid() primary key,
   user_id uuid references auth.users on delete cascade not null,
@@ -197,10 +239,18 @@ create table if not exists public.pact_rules (
 
 alter table public.pact_rules enable row level security;
 
-create policy pact_rules_all_own on public.pact_rules
-  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+do $$
+begin
+  if not exists (
+    select 1 from pg_policies
+    where schemaname = 'public' and tablename = 'pact_rules' and policyname = 'pact_rules_all_own'
+  ) then
+    create policy pact_rules_all_own on public.pact_rules
+      for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+  end if;
+end $$;
 
--- 8. FULL WORKSPACE SNAPSHOT SYNC (Fast bidirectional cloud sync for all Pact state)
+-- 8. FULL WORKSPACE SNAPSHOT SYNC (Atomic bidirectional cloud sync)
 create table if not exists public.pact_workspaces (
   user_id uuid references auth.users on delete cascade primary key,
   payload jsonb not null default '{}'::jsonb,
@@ -209,10 +259,18 @@ create table if not exists public.pact_workspaces (
 
 alter table public.pact_workspaces enable row level security;
 
-create policy pact_workspaces_all_own on public.pact_workspaces
-  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+do $$
+begin
+  if not exists (
+    select 1 from pg_policies
+    where schemaname = 'public' and tablename = 'pact_workspaces' and policyname = 'pact_workspaces_all_own'
+  ) then
+    create policy pact_workspaces_all_own on public.pact_workspaces
+      for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+  end if;
+end $$;
 
--- 8. OPTIONAL SYNK WISHLIST BRIDGE (Safe when Synk is not installed)
+-- 9. OPTIONAL SYNK WISHLIST BRIDGE (Safe when Synk is not installed)
 create or replace function public.get_synk_wishlist_bridge()
 returns table (
   id uuid,
