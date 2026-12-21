@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { JetBrains_Mono, Plus_Jakarta_Sans } from 'next/font/google';
 import { PactProvider } from '@/lib/store';
+import { FeedbackProvider } from '@/components/ui/FeedbackProvider';
 import { ServiceWorkerRegistrar } from '@/components/ServiceWorkerRegistrar';
 import './globals.css';
 
@@ -48,10 +49,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" className={`${sans.variable} ${mono.variable}`}>
       <body className="min-h-dvh selection:bg-emerald-600 selection:text-white">
-        <PactProvider>
-          <ServiceWorkerRegistrar />
-          {children}
-        </PactProvider>
+        <FeedbackProvider>
+          <PactProvider>
+            <ServiceWorkerRegistrar />
+            {children}
+          </PactProvider>
+        </FeedbackProvider>
       </body>
     </html>
   );

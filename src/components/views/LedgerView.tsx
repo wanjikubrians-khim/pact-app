@@ -18,6 +18,7 @@ import {
 } from '@/lib/finance';
 import { formatCycleLabel } from '@/lib/seed';
 import { usePact } from '@/lib/store';
+import { useFeedback } from '@/components/ui/FeedbackProvider';
 import type { TransactionClassification } from '@/lib/types';
 
 interface LedgerViewProps {
@@ -61,12 +62,12 @@ export function LedgerView({ onOpenQuickLog }: LedgerViewProps) {
     markBillPaid,
     deleteRecurringBill,
   } = usePact();
+  const { toast, confirm } = useFeedback();
   const { currency, activeCycle } = state.settings;
 
   const [subTab, setSubTab] = useState<'movements' | 'recurring'>('movements');
   const [filter, setFilter] = useState<FilterOption>('all');
   const [query, setQuery] = useState('');
-  const [importFeedback, setImportFeedback] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Recurring bill form state
@@ -107,6 +108,11 @@ export function LedgerView({ onOpenQuickLog }: LedgerViewProps) {
     a.download = `pact-ledger-${activeCycle}.csv`;
     a.click();
     URL.revokeObjectURL(url);
+    toast({
+      title: 'Ledger exported',
+      description: `Saved ${cycleTransactions.length} entries to pact-ledger-${activeCycle}.csv.`,
+      tone: 'success',
+    });
   };
 
   const handleImportCsv = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -114,13 +120,28 @@ export function LedgerView({ onOpenQuickLog }: LedgerViewProps) {
     if (!file) return;
     const text = await file.text();
     const parsed = parseCsvToTransactions(text, activeCycle);
-    if (parsed.length > 0) {
-      importTransactions(parsed);
-      setImportFeedback(`Imported ${parsed.length} entries into ${activeCycle}.`);
-    } else {
-      setImportFeedback('No valid rows found. Use Date,Title,Amount,Kind or Pact CSV format.');
-    }
     e.target.value = '';
+    if (parsed.length === 0) {
+      toast({
+        title: 'Import skipped',
+        description: 'No valid rows found. Use Date,Title,Amount,Kind or Pact CSV format.',
+        tone: 'error',
+      });
+      return;
+    }
+    const ok = await confirm({
+      title: `Import ${parsed.length} ledger entries?`,
+      description: `Found ${parsed.length} valid rows in "${file.name}". Import them into ${formatCycleLabel(activeCycle)}?`,
+      confirmLabel: `Import ${parsed.length} Rows`,
+      tone: 'emerald',
+    });
+    if (!ok) return;
+    importTransactions(parsed);
+    toast({
+      title: 'CSV imported',
+      description: `Added ${parsed.length} entries to ${formatCycleLabel(activeCycle)}.`,
+      tone: 'success',
+    });
   };
 
   const handleAddBill = (e: React.FormEvent) => {
@@ -133,6 +154,11 @@ export function LedgerView({ onOpenQuickLog }: LedgerViewProps) {
       dueDay: Math.max(1, Math.min(31, Number(billDueDay) || 1)),
       classification: billClass,
       lastPaidCycle: null,
+    });
+    toast({
+      title: 'Recurring bill added',
+      description: `${billTitle.trim()} · ${formatCurrency(amt, currency)} (due day ${billDueDay}).`,
+      tone: 'success',
     });
     setBillTitle('');
     setBillAmount('');
@@ -195,15 +221,6 @@ export function LedgerView({ onOpenQuickLog }: LedgerViewProps) {
           </button>
         </div>
       </div>
-
-      {importFeedback && (
-        <div className="rounded-xl bg-indigo-50 border border-indigo-200/80 px-4 py-2.5 text-xs font-medium text-indigo-800 flex items-center justify-between">
-          <span>{importFeedback}</span>
-          <button type="button" onClick={() => setImportFeedback(null)} className="font-bold">
-            Dismiss
-          </button>
-        </div>
-      )}
 
       {/* Segmented Switch: Movements vs Recurring Bills */}
       <div className="inline-flex p-1 rounded-2xl bg-slate-200/70">
@@ -334,7 +351,17 @@ export function LedgerView({ onOpenQuickLog }: LedgerViewProps) {
                     </p>
                     <button
                       type="button"
-                      onClick={() => deleteTransaction(tx.id)}
+                      onClick={async () => {
+                        const ok = await confirm({
+                          title: 'Delete ledger entry?',
+                          description: `Remove "${tx.title}" (${formatCurrency(tx.amount, currency)}) from your ledger?`,
+                          confirmLabel: 'Delete',
+                          tone: 'danger',
+                        });
+                        if (!ok) return;
+                        deleteTransaction(tx.id);
+                        toast({ title: 'Entry deleted', description: tx.title, tone: 'info' });
+                      }}
                       className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 sm:opacity-0 sm:group-hover:opacity-100 transition-all"
                       aria-label={`Delete ${tx.title}`}
                     >
@@ -435,7 +462,21 @@ export function LedgerView({ onOpenQuickLog }: LedgerViewProps) {
                       ) : (
                         <button
                           type="button"
-                          onClick={() => markBillPaid(bill.id)}
+                          onClick={async () => {
+                            const ok = await confirm({
+                              title: `Mark "${bill.title}" paid?`,
+                              description: `Logs ${formatCurrency(bill.amount, currency)} as an outflow in ${formatCycleLabel(activeCycle)}.`,
+                              confirmLabel: 'Mark Paid',
+                              tone: 'emerald',
+                            });
+                            if (!ok) return;
+                            markBillPaid(bill.id);
+                            toast({
+                              title: 'Recurring bill paid',
+                              description: `${bill.title} logged to ledger.`,
+                              tone: 'success',
+                            });
+                          }}
                           className="px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-emerald-600 transition-colors"
                         >
                           Mark Paid
@@ -443,7 +484,17 @@ export function LedgerView({ onOpenQuickLog }: LedgerViewProps) {
                       )}
                       <button
                         type="button"
-                        onClick={() => deleteRecurringBill(bill.id)}
+                        onClick={async () => {
+                          const ok = await confirm({
+                            title: 'Delete recurring bill?',
+                            description: `Stop tracking "${bill.title}" as a recurring monthly commitment?`,
+                            confirmLabel: 'Delete',
+                            tone: 'danger',
+                          });
+                          if (!ok) return;
+                          deleteRecurringBill(bill.id);
+                          toast({ title: 'Recurring bill removed', description: bill.title, tone: 'info' });
+                        }}
                         className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600"
                         aria-label={`Delete ${bill.title}`}
                       >

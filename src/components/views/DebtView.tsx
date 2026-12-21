@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { computeDebtSummary, formatCurrency } from '@/lib/finance';
 import { usePact } from '@/lib/store';
+import { useFeedback } from '@/components/ui/FeedbackProvider';
 
 export function DebtView() {
   const {
@@ -22,6 +23,7 @@ export function DebtView() {
     resolveCooldownItem,
     deleteCooldownItem,
   } = usePact();
+  const { toast, confirm } = useFeedback();
   const { currency } = state.settings;
   const summary = computeDebtSummary(state.debts);
 
@@ -62,6 +64,11 @@ export function DebtView() {
       dueLabel: dueLabel.trim() || 'Next Payday',
       status: 'active',
     });
+    toast({
+      title: 'Debt facility tracked',
+      description: `${creditor.trim()} · ${formatCurrency(numeric, currency)}.`,
+      tone: hasDailyFee ? 'warning' : 'info',
+    });
 
     setCreditor('');
     setPrincipal('');
@@ -69,10 +76,16 @@ export function DebtView() {
     setShowAdd(false);
   };
 
-  const handleConfirmPayment = (debtId: string, remaining: number) => {
+  const handleConfirmPayment = (debtId: string, creditorName: string, remaining: number) => {
     const amt = Number(payAmount);
     if (!Number.isFinite(amt) || amt <= 0) return;
-    logDebtPayment(debtId, Math.min(remaining, amt));
+    const applied = Math.min(remaining, amt);
+    logDebtPayment(debtId, applied);
+    toast({
+      title: applied >= remaining ? 'Facility cleared in full' : 'Debt payment logged',
+      description: `${creditorName} · ${formatCurrency(applied, currency)} recorded to ledger.`,
+      tone: 'success',
+    });
     setPayingId(null);
     setPayAmount('');
   };
@@ -86,6 +99,11 @@ export function DebtView() {
       amount: amt,
       cooldownHours: coolHours,
       reason: coolReason,
+    });
+    toast({
+      title: `Locked in ${coolHours}h cooldown vault`,
+      description: `${coolTitle.trim()} · ${formatCurrency(amt, currency)}.`,
+      tone: 'info',
     });
     setCoolTitle('');
     setCoolAmount('');
@@ -327,7 +345,7 @@ export function DebtView() {
                             />
                             <button
                               type="button"
-                              onClick={() => handleConfirmPayment(debt.id, remaining)}
+                              onClick={() => handleConfirmPayment(debt.id, debt.creditor, remaining)}
                               className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold"
                             >
                               Confirm
@@ -354,7 +372,21 @@ export function DebtView() {
                             </button>
                             <button
                               type="button"
-                              onClick={() => logDebtPayment(debt.id, remaining)}
+                              onClick={async () => {
+                                const ok = await confirm({
+                                  title: `Clear "${debt.creditor}" in full?`,
+                                  description: `Logs a ${formatCurrency(remaining, currency)} debt repayment outflow in your ledger and marks this facility cleared.`,
+                                  confirmLabel: 'Clear in Full',
+                                  tone: 'emerald',
+                                });
+                                if (!ok) return;
+                                logDebtPayment(debt.id, remaining);
+                                toast({
+                                  title: 'Debt wiped out',
+                                  description: `${debt.creditor} cleared in full.`,
+                                  tone: 'success',
+                                });
+                              }}
                               className="px-3.5 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold hover:bg-emerald-100"
                             >
                               Clear in Full
@@ -369,7 +401,17 @@ export function DebtView() {
 
                       <button
                         type="button"
-                        onClick={() => deleteDebt(debt.id)}
+                        onClick={async () => {
+                          const ok = await confirm({
+                            title: 'Remove debt facility?',
+                            description: `Delete "${debt.creditor}" from your debt tracker?`,
+                            confirmLabel: 'Remove',
+                            tone: 'danger',
+                          });
+                          if (!ok) return;
+                          deleteDebt(debt.id);
+                          toast({ title: 'Facility removed', description: debt.creditor, tone: 'info' });
+                        }}
                         className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"
                         aria-label={`Remove ${debt.creditor}`}
                       >
@@ -501,14 +543,34 @@ export function DebtView() {
                         <>
                           <button
                             type="button"
-                            onClick={() => resolveCooldownItem(item.id, 'defended')}
+                            onClick={() => {
+                              resolveCooldownItem(item.id, 'defended');
+                              toast({
+                                title: 'Capital defended',
+                                description: `Skipped "${item.title}" · +${formatCurrency(item.amount, currency)} defended.`,
+                                tone: 'success',
+                              });
+                            }}
                             className="px-3.5 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-500"
                           >
                             Skip & Defend
                           </button>
                           <button
                             type="button"
-                            onClick={() => resolveCooldownItem(item.id, 'purchased')}
+                            onClick={async () => {
+                              const ok = await confirm({
+                                title: `Purchase "${item.title}"?`,
+                                description: `Release from cooldown and log ${formatCurrency(item.amount, currency)} as a flex outflow?`,
+                                confirmLabel: 'Buy & Log',
+                              });
+                              if (!ok) return;
+                              resolveCooldownItem(item.id, 'purchased');
+                              toast({
+                                title: 'Purchase logged',
+                                description: `${item.title} · ${formatCurrency(item.amount, currency)}.`,
+                                tone: 'info',
+                              });
+                            }}
                             className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-semibold hover:bg-slate-200"
                           >
                             Buy & Log

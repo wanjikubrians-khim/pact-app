@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { computeVisionSummary, formatCurrency } from '@/lib/finance';
 import { usePact } from '@/lib/store';
+import { useFeedback } from '@/components/ui/FeedbackProvider';
 import type { VisionItem, VisionStatus, VisionTone } from '@/lib/types';
 
 const STATUS_LABELS: Record<VisionStatus, string> = {
@@ -45,6 +46,7 @@ export function VisionView() {
     loadSynkWishlistBridge,
     importSynkItemToVision,
   } = usePact();
+  const { toast, updateToast, confirm } = useFeedback();
   const { currency, synkBridgeEnabled } = state.settings;
   const summary = computeVisionSummary(state.visionItems);
 
@@ -97,6 +99,11 @@ export function VisionView() {
       moodTone,
       imageUrl: imageUrl.trim() || null,
     });
+    toast({
+      title: 'Milestone pinned to board',
+      description: `${title.trim()} · Target ${formatCurrency(target, currency)}.`,
+      tone: 'success',
+    });
 
     setTitle('');
     setCategory('');
@@ -111,8 +118,27 @@ export function VisionView() {
     const amt = Number(fundAmount);
     if (!Number.isFinite(amt) || amt <= 0) return;
     contributeVisionItem(item.id, amt);
+    toast({
+      title: 'Milestone funded',
+      description: `+${formatCurrency(amt, currency)} allocated to ${item.title}.`,
+      tone: 'success',
+    });
     setFundingId(null);
     setFundAmount('');
+  };
+
+  const handleCheckSynk = async () => {
+    const id = toast({
+      title: 'Checking Synk wishlist...',
+      description: 'Querying your shared Supabase account.',
+      tone: 'loading',
+    });
+    await loadSynkWishlistBridge();
+    updateToast(id, {
+      title: 'Synk wishlist check complete',
+      description: 'Review available items below to import into your Vision Board.',
+      tone: 'info',
+    });
   };
 
   return (
@@ -186,7 +212,7 @@ export function VisionView() {
             </div>
             <button
               type="button"
-              onClick={loadSynkWishlistBridge}
+              onClick={handleCheckSynk}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-800 hover:bg-slate-50"
             >
               <RefreshCw
@@ -204,27 +230,47 @@ export function VisionView() {
 
           {synkItems.length > 0 && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {synkItems.map((item) => (
-                <div
-                  key={item.id}
-                  className="flex items-center justify-between px-3 py-2 rounded-xl bg-white border border-slate-200"
-                >
-                  <div className="min-w-0">
-                    <p className="text-xs font-semibold text-slate-900 truncate">{item.title}</p>
-                    <p className="text-[11px] font-mono-num text-slate-500">
-                      {formatCurrency(item.target_amount, currency)}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => importSynkItemToVision(item)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-semibold"
+              {synkItems.map((item) => {
+                const alreadyImported = state.visionItems.some(
+                  (v) => v.synkWishlistId === item.id
+                );
+                return (
+                  <div
+                    key={item.id}
+                    className="flex items-center justify-between px-3 py-2 rounded-xl bg-white border border-slate-200"
                   >
-                    Import
-                    <ArrowUpRight className="w-3 h-3" />
-                  </button>
-                </div>
-              ))}
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-slate-900 truncate">{item.title}</p>
+                      <p className="text-[11px] font-mono-num text-slate-500">
+                        {formatCurrency(item.target_amount, currency)}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={alreadyImported}
+                      onClick={async () => {
+                        const ok = await confirm({
+                          title: `Import "${item.title}"?`,
+                          description: `Import this Synk wishlist item (${formatCurrency(item.target_amount, currency)}) into your Pact Vision Board?`,
+                          confirmLabel: 'Import Milestone',
+                          tone: 'emerald',
+                        });
+                        if (!ok) return;
+                        importSynkItemToVision(item);
+                        toast({
+                          title: 'Wishlist item imported',
+                          description: `"${item.title}" is now pinned on your Vision Board.`,
+                          tone: 'success',
+                        });
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-semibold disabled:bg-emerald-50 disabled:text-emerald-700"
+                    >
+                      {alreadyImported ? 'Imported' : 'Import'}
+                      {!alreadyImported && <ArrowUpRight className="w-3 h-3" />}
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>
@@ -518,7 +564,17 @@ export function VisionView() {
 
                     <button
                       type="button"
-                      onClick={() => deleteVisionItem(item.id)}
+                      onClick={async () => {
+                        const ok = await confirm({
+                          title: 'Delete vision milestone?',
+                          description: `Remove "${item.title}" from your Vision Board?`,
+                          confirmLabel: 'Delete',
+                          tone: 'danger',
+                        });
+                        if (!ok) return;
+                        deleteVisionItem(item.id);
+                        toast({ title: 'Milestone removed', description: item.title, tone: 'info' });
+                      }}
                       className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"
                       aria-label={`Delete ${item.title}`}
                     >

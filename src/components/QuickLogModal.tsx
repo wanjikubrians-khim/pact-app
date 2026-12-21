@@ -2,7 +2,9 @@
 
 import React, { useState } from 'react';
 import { X } from 'lucide-react';
+import { formatCurrency } from '@/lib/finance';
 import { usePact } from '@/lib/store';
+import { useFeedback } from '@/components/ui/FeedbackProvider';
 import type { TransactionClassification, TransactionKind, TransactionStatus } from '@/lib/types';
 
 interface QuickLogModalProps {
@@ -28,6 +30,7 @@ const INFLOW_CLASSES: { value: TransactionClassification; label: string }[] = [
 
 export function QuickLogModal({ open, onClose }: QuickLogModalProps) {
   const { state, addTransaction } = usePact();
+  const { toast } = useFeedback();
   const [kind, setKind] = useState<TransactionKind>('outflow');
   const [title, setTitle] = useState('');
   const [amount, setAmount] = useState('');
@@ -60,6 +63,12 @@ export function QuickLogModal({ open, onClose }: QuickLogModalProps) {
       status,
       occurredOn,
       notes: notes.trim() || undefined,
+    });
+
+    toast({
+      title: kind === 'inflow' ? 'Inflow recorded' : 'Outflow recorded',
+      description: `${title.trim()} · ${formatCurrency(numericAmount, state.settings.currency)}`,
+      tone: 'success',
     });
 
     setTitle('');

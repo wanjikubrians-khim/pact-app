@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { AlertCircle, CheckCircle2, Lock, Plus, Trash2, Unlock, X } from 'lucide-react';
 import { computeResetSummary, formatCurrency } from '@/lib/finance';
 import { usePact } from '@/lib/store';
+import { useFeedback } from '@/components/ui/FeedbackProvider';
 import { ProportionalBar } from '@/components/charts/Charts';
 
 const BUCKET_COLORS = ['#059669', '#0F172A', '#4F46E5', '#0D9488', '#D97706', '#E11D48'];
@@ -20,6 +21,7 @@ export function ResetView() {
     toggleResetLock,
     executeResetPlan,
   } = usePact();
+  const { toast, confirm } = useFeedback();
   const { currency } = state.settings;
   const plan = state.resetPlan;
   const summary = computeResetSummary(plan);
@@ -46,6 +48,11 @@ export function ResetView() {
       budgetAmount: amt,
       details: details.trim(),
       lineItems: [],
+    });
+    toast({
+      title: 'Priority bucket added',
+      description: `${bucketName.trim()} · ${formatCurrency(amt, currency)}.`,
+      tone: 'success',
     });
 
     setBucketName('');
@@ -105,7 +112,21 @@ export function ResetView() {
           </button>
           <button
             type="button"
-            onClick={executeResetPlan}
+            onClick={async () => {
+              const ok = await confirm({
+                title: 'Execute Payday Reset?',
+                description: `Lock and execute your 100% zero-based plan for ${formatCurrency(plan.netIncome, currency)} across ${plan.buckets.length} priority buckets?`,
+                confirmLabel: 'Execute Reset',
+                tone: 'emerald',
+              });
+              if (!ok) return;
+              executeResetPlan();
+              toast({
+                title: 'Payday Reset executed',
+                description: `${formatCurrency(plan.netIncome, currency)} locked across P1–P${plan.buckets.length}.`,
+                tone: 'success',
+              });
+            }}
             disabled={!summary.isZeroBasedBalanced}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed"
           >
@@ -301,7 +322,17 @@ export function ResetView() {
                         />
                         <button
                           type="button"
-                          onClick={() => deleteResetBucket(bucket.id)}
+                          onClick={async () => {
+                            const ok = await confirm({
+                              title: 'Remove priority bucket?',
+                              description: `Delete "${bucket.name}" (${formatCurrency(bucket.budgetAmount, currency)}) from your reset plan?`,
+                              confirmLabel: 'Remove',
+                              tone: 'danger',
+                            });
+                            if (!ok) return;
+                            deleteResetBucket(bucket.id);
+                            toast({ title: 'Bucket removed', description: bucket.name, tone: 'info' });
+                          }}
                           className="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"
                           aria-label={`Remove ${bucket.name}`}
                         >

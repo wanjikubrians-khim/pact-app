@@ -23,6 +23,7 @@ import {
 } from '@/lib/finance';
 import { formatCycleLabel } from '@/lib/seed';
 import { usePact } from '@/lib/store';
+import { useFeedback } from '@/components/ui/FeedbackProvider';
 import type { NavTab } from '@/lib/types';
 import { DisciplineRing, SpendVelocityChart } from '@/components/charts/Charts';
 
@@ -33,6 +34,7 @@ interface PulseViewProps {
 
 export function PulseView({ onNavigate, onOpenQuickLog }: PulseViewProps) {
   const { state, checkInPact, addDisciplinePact, deleteDisciplinePact, markBillPaid } = usePact();
+  const { toast, confirm } = useFeedback();
   const { currency, daysLeftInCycle, activeCycle } = state.settings;
 
   const cash = computeCashSummary(state.transactions, state.debts, state.settings);
@@ -58,6 +60,7 @@ export function PulseView({ onNavigate, onOpenQuickLog }: PulseViewProps) {
       streakDays: 0,
       status: 'active',
     });
+    toast({ title: 'Discipline pact locked', description: pactTitle.trim(), tone: 'success' });
     setPactTitle('');
     setPactDesc('');
     setAddingPact(false);
@@ -316,7 +319,21 @@ export function PulseView({ onNavigate, onOpenQuickLog }: PulseViewProps) {
                   <button
                     key={bill.id}
                     type="button"
-                    onClick={() => markBillPaid(bill.id)}
+                    onClick={async () => {
+                      const ok = await confirm({
+                        title: `Mark "${bill.title}" paid?`,
+                        description: `This will log ${formatCurrency(bill.amount, currency)} as an outflow in ${formatCycleLabel(activeCycle)}.`,
+                        confirmLabel: 'Mark Paid & Log',
+                        tone: 'emerald',
+                      });
+                      if (!ok) return;
+                      markBillPaid(bill.id);
+                      toast({
+                        title: 'Bill settled',
+                        description: `${bill.title} · ${formatCurrency(bill.amount, currency)} logged.`,
+                        tone: 'success',
+                      });
+                    }}
                     className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 hover:border-emerald-300 hover:bg-emerald-50 text-xs font-semibold text-slate-800 transition-colors"
                   >
                     <span>{bill.title}</span>
@@ -414,7 +431,14 @@ export function PulseView({ onNavigate, onOpenQuickLog }: PulseViewProps) {
                     <div className="flex items-center gap-1 shrink-0">
                       <button
                         type="button"
-                        onClick={() => checkInPact(pact.id)}
+                        onClick={() => {
+                          checkInPact(pact.id);
+                          toast({
+                            title: 'Pact honored',
+                            description: `${pact.title} · ${pact.streakDays + 1}-day streak.`,
+                            tone: 'success',
+                          });
+                        }}
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 hover:border-emerald-300 transition-colors"
                       >
                         <Check className="w-3.5 h-3.5" />
@@ -422,7 +446,17 @@ export function PulseView({ onNavigate, onOpenQuickLog }: PulseViewProps) {
                       </button>
                       <button
                         type="button"
-                        onClick={() => deleteDisciplinePact(pact.id)}
+                        onClick={async () => {
+                          const ok = await confirm({
+                            title: 'Remove discipline pact?',
+                            description: `Remove "${pact.title}" and its ${pact.streakDays}-day streak?`,
+                            confirmLabel: 'Remove',
+                            tone: 'danger',
+                          });
+                          if (!ok) return;
+                          deleteDisciplinePact(pact.id);
+                          toast({ title: 'Pact removed', description: pact.title, tone: 'info' });
+                        }}
                         className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
                         aria-label={`Delete ${pact.title}`}
                       >

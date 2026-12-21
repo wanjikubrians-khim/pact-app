@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { Check, Link2, LogOut, RotateCcw, ShieldCheck, X } from 'lucide-react';
 import { usePact } from '@/lib/store';
+import { useFeedback } from '@/components/ui/FeedbackProvider';
 
 interface AccountModalProps {
   open: boolean;
@@ -20,6 +21,7 @@ export function AccountModal({ open, onClose }: AccountModalProps) {
     updateSettings,
     clearLocalData,
   } = usePact();
+  const { toast, confirm } = useFeedback();
 
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
   const [email, setEmail] = useState('');
@@ -45,12 +47,14 @@ export function AccountModal({ open, onClose }: AccountModalProps) {
     setSubmitting(false);
     if (err) {
       setAuthError(err);
+      toast({ title: 'Authentication failed', description: err, tone: 'error' });
     } else {
-      setAuthSuccess(
+      const msg =
         authMode === 'signin'
-          ? 'Signed in. Shared account active.'
-          : 'Account created. Check your inbox if email verification is enabled.'
-      );
+          ? 'Signed in. Syncing your cloud workspace.'
+          : 'Account created. Check your email if verification is required.';
+      setAuthSuccess(msg);
+      toast({ title: authMode === 'signin' ? 'Signed in' : 'Account created', description: msg, tone: 'success' });
       setPassword('');
     }
   };
@@ -113,7 +117,16 @@ export function AccountModal({ open, onClose }: AccountModalProps) {
                 </div>
                 <button
                   type="button"
-                  onClick={signOut}
+                  onClick={async () => {
+                    const ok = await confirm({
+                      title: 'Sign out of Pact?',
+                      description: 'Cloud sync will pause until you sign back in.',
+                      confirmLabel: 'Sign Out',
+                    });
+                    if (!ok) return;
+                    await signOut();
+                    toast({ title: 'Signed out', description: 'Switched to local mode.', tone: 'info' });
+                  }}
                   className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E5E1D8] bg-white text-xs font-medium text-[#141311] hover:bg-[#F1EFEA]"
                 >
                   <LogOut className="w-3.5 h-3.5" />
@@ -262,9 +275,17 @@ export function AccountModal({ open, onClose }: AccountModalProps) {
               </div>
               <button
                 type="button"
-                onClick={() =>
-                  updateSettings({ synkBridgeEnabled: !state.settings.synkBridgeEnabled })
-                }
+                onClick={() => {
+                  const next = !state.settings.synkBridgeEnabled;
+                  updateSettings({ synkBridgeEnabled: next });
+                  toast({
+                    title: next ? 'Synk Bridge enabled' : 'Synk Bridge disabled',
+                    description: next
+                      ? 'You can now inspect and import Synk wishlist items from Vision Board.'
+                      : 'Pact is running fully standalone.',
+                    tone: 'info',
+                  });
+                }}
                 className={`shrink-0 h-6 w-11 rounded-full transition-colors p-0.5 ${
                   state.settings.synkBridgeEnabled ? 'bg-[#1B4332]' : 'bg-[#D1CCC0]'
                 }`}
@@ -289,8 +310,21 @@ export function AccountModal({ open, onClose }: AccountModalProps) {
             </div>
             <button
               type="button"
-              onClick={() => {
+              onClick={async () => {
+                const ok = await confirm({
+                  title: 'Clear all local data?',
+                  description:
+                    'This wipes every locally stored transaction, debt, reset bucket, and vision item on this device.',
+                  confirmLabel: 'Clear Everything',
+                  tone: 'danger',
+                });
+                if (!ok) return;
                 clearLocalData();
+                toast({
+                  title: 'Local workspace cleared',
+                  description: 'Fresh empty workspace ready.',
+                  tone: 'warning',
+                });
                 onClose();
               }}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E5E1D8] text-xs font-medium text-[#5E5A52] hover:text-[#991B1B] hover:bg-[#FCECEC]"
