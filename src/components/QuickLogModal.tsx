@@ -79,39 +79,40 @@ export function QuickLogModal({ open, onClose }: QuickLogModalProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#141311]/40 backdrop-blur-[2px] p-0 sm:p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/50 backdrop-blur-[3px] p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
-      aria-label="Log Entry"
+      aria-label="Record Movement"
+      onClick={onClose}
     >
-      <div className="w-full sm:max-w-md bg-white border-t sm:border border-[#E5E1D8] rounded-t-2xl sm:rounded-2xl overflow-hidden safe-bottom">
-        <div className="flex items-center justify-between px-5 py-4 border-b border-[#E5E1D8]">
+      <div
+        className="w-full sm:max-w-md bg-white border-t sm:border border-slate-200 rounded-t-3xl sm:rounded-3xl overflow-hidden shadow-2xl safe-bottom animate-pact-in"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100">
           <div>
-            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#8A857B]">
+            <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-emerald-600">
               Ledger Entry
             </p>
-            <h2 className="text-base font-semibold text-[#141311]">Record Movement</h2>
+            <h2 className="text-base font-bold text-slate-900">Record Movement</h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="h-8 w-8 rounded-full flex items-center justify-center text-[#5E5A52] hover:bg-[#F1EFEA] transition-colors"
+            className="h-8 w-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-500 hover:bg-slate-200 transition-colors"
             aria-label="Close"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-5 space-y-4">
-          {/* Segmented Control */}
-          <div className="grid grid-cols-2 p-1 rounded-xl bg-[#F1EFEA] border border-[#E5E1D8]">
+        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+          <div className="grid grid-cols-2 p-1 rounded-2xl bg-slate-100">
             <button
               type="button"
               onClick={() => handleKindChange('outflow')}
-              className={`py-2 text-xs font-semibold rounded-lg transition-colors ${
-                kind === 'outflow'
-                  ? 'bg-white text-[#141311] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
-                  : 'text-[#5E5A52] hover:text-[#141311]'
+              className={`py-2 text-xs font-bold rounded-xl transition-all ${
+                kind === 'outflow' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'
               }`}
             >
               Outflow
@@ -119,19 +120,16 @@ export function QuickLogModal({ open, onClose }: QuickLogModalProps) {
             <button
               type="button"
               onClick={() => handleKindChange('inflow')}
-              className={`py-2 text-xs font-semibold rounded-lg transition-colors ${
-                kind === 'inflow'
-                  ? 'bg-white text-[#1B4332] shadow-[0_1px_2px_rgba(0,0,0,0.06)]'
-                  : 'text-[#5E5A52] hover:text-[#141311]'
+              className={`py-2 text-xs font-bold rounded-xl transition-all ${
+                kind === 'inflow' ? 'bg-white text-emerald-700 shadow-sm' : 'text-slate-500'
               }`}
             >
               Inflow
             </button>
           </div>
 
-          {/* Amount */}
           <div>
-            <label className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-[#8A857B] mb-1.5">
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
               Amount ({state.settings.currency})
             </label>
             <input
@@ -143,35 +141,33 @@ export function QuickLogModal({ open, onClose }: QuickLogModalProps) {
               placeholder="0.00"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
-              className="w-full px-3.5 py-3 text-2xl font-mono-num font-medium bg-[#F8F7F4] border border-[#E5E1D8] rounded-xl text-[#141311] placeholder:text-[#B6B1A6] focus:outline-none focus:border-[#141311]"
+              className="w-full px-4 py-3 text-2xl font-mono-num font-bold bg-slate-50 border border-slate-200 rounded-2xl text-slate-900 placeholder:text-slate-300 focus:outline-none focus:border-slate-900"
             />
           </div>
 
-          {/* Description */}
           <div>
-            <label className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-[#8A857B] mb-1.5">
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
               Description
             </label>
             <input
               type="text"
               required
-              placeholder="e.g. Groceries, Rent, Medical, Salary"
+              placeholder="e.g. Groceries, Rent, Salary"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#E5E1D8] rounded-xl text-[#141311] placeholder:text-[#A39E93] focus:outline-none focus:border-[#141311]"
+              className="w-full px-4 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-slate-900"
             />
           </div>
 
-          {/* Classification & Date */}
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-[#8A857B] mb-1.5">
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
                 Classification
               </label>
               <select
                 value={classification}
                 onChange={(e) => setClassification(e.target.value as TransactionClassification)}
-                className="w-full px-3 py-2.5 text-sm bg-white border border-[#E5E1D8] rounded-xl text-[#141311] focus:outline-none focus:border-[#141311]"
+                className="w-full px-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-slate-900"
               >
                 {classOptions.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -181,35 +177,34 @@ export function QuickLogModal({ open, onClose }: QuickLogModalProps) {
               </select>
             </div>
             <div>
-              <label className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-[#8A857B] mb-1.5">
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
                 Date
               </label>
               <input
                 type="date"
                 value={occurredOn}
                 onChange={(e) => setOccurredOn(e.target.value)}
-                className="w-full px-3 py-2.5 text-sm font-mono-num bg-white border border-[#E5E1D8] rounded-xl text-[#141311] focus:outline-none focus:border-[#141311]"
+                className="w-full px-3 py-2.5 text-sm font-mono-num bg-slate-50 border border-slate-200 rounded-xl text-slate-900 focus:outline-none focus:border-slate-900"
               />
             </div>
           </div>
 
-          {/* Notes */}
           <div>
-            <label className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-[#8A857B] mb-1.5">
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
               Note (Optional)
             </label>
             <input
               type="text"
-              placeholder="Context, tier, or deferral note"
+              placeholder="Context or deferral note"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              className="w-full px-3.5 py-2.5 text-sm bg-white border border-[#E5E1D8] rounded-xl text-[#141311] placeholder:text-[#A39E93] focus:outline-none focus:border-[#141311]"
+              className="w-full px-4 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-slate-900"
             />
           </div>
 
           <button
             type="submit"
-            className="w-full py-3 rounded-xl bg-[#141311] text-[#F8F7F4] text-sm font-semibold tracking-tight hover:bg-[#2A2824] active:scale-[0.99] transition-all"
+            className="w-full py-3.5 rounded-2xl bg-[#0B0F17] text-white text-sm font-bold tracking-tight hover:bg-slate-800 active:scale-[0.99] transition-all shadow-lg shadow-slate-900/15"
           >
             Commit to Ledger
           </button>

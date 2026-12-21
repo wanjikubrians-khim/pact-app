@@ -1,347 +1,395 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Check, Link2, LogOut, RotateCcw, ShieldCheck, X } from 'lucide-react';
+import {
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
+  Cloud,
+  Coins,
+  Link2,
+  LogIn,
+  LogOut,
+  ShieldAlert,
+  Trash2,
+  User,
+} from 'lucide-react';
+import { formatCurrency } from '@/lib/finance';
 import { usePact } from '@/lib/store';
 import { useFeedback } from '@/components/ui/FeedbackProvider';
+import { AuthScreen } from './AuthScreen';
 
 interface AccountModalProps {
   open: boolean;
   onClose: () => void;
 }
 
+type ExpandedRow = 'currency' | 'threshold' | 'days' | null;
+
 export function AccountModal({ open, onClose }: AccountModalProps) {
   const {
     state,
     user,
-    supabaseReady,
-    signInWithPassword,
-    signUpWithPassword,
+    cloudSyncStatus,
     signOut,
     updateSettings,
     clearLocalData,
   } = usePact();
   const { toast, confirm } = useFeedback();
 
+  const [authOpen, setAuthOpen] = useState(false);
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [username, setUsername] = useState('');
-  const [authError, setAuthError] = useState<string | null>(null);
-  const [authSuccess, setAuthSuccess] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+  const [expanded, setExpanded] = useState<ExpandedRow>(null);
 
   if (!open) return null;
 
-  const handleAuth = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setAuthError(null);
-    setAuthSuccess(null);
-    setSubmitting(true);
-
-    const err =
-      authMode === 'signin'
-        ? await signInWithPassword(email, password)
-        : await signUpWithPassword(email, password, username);
-
-    setSubmitting(false);
-    if (err) {
-      setAuthError(err);
-      toast({ title: 'Authentication failed', description: err, tone: 'error' });
-    } else {
-      const msg =
-        authMode === 'signin'
-          ? 'Signed in. Syncing your cloud workspace.'
-          : 'Account created. Check your email if verification is required.';
-      setAuthSuccess(msg);
-      toast({ title: authMode === 'signin' ? 'Signed in' : 'Account created', description: msg, tone: 'success' });
-      setPassword('');
-    }
+  const openAuth = (mode: 'signin' | 'signup') => {
+    setAuthMode(mode);
+    setAuthOpen(true);
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#141311]/40 backdrop-blur-[2px] p-0 sm:p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Account and Preferences"
-    >
-      <div className="w-full sm:max-w-lg max-h-[90dvh] overflow-y-auto bg-white border-t sm:border border-[#E5E1D8] rounded-t-2xl sm:rounded-2xl safe-bottom">
-        <div className="sticky top-0 bg-white flex items-center justify-between px-5 py-4 border-b border-[#E5E1D8]">
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#8A857B]">
-              Identity & System
-            </p>
-            <h2 className="text-base font-semibold text-[#141311]">Account & Preferences</h2>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="h-8 w-8 rounded-full flex items-center justify-center text-[#5E5A52] hover:bg-[#F1EFEA]"
-            aria-label="Close"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+    <>
+      <div
+        className="fixed inset-0 z-50 flex items-stretch sm:items-center justify-center bg-slate-950/45 backdrop-blur-[3px] sm:p-4"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Settings"
+        onClick={onClose}
+      >
+        <div
+          className="w-full sm:max-w-[440px] h-dvh sm:h-auto sm:max-h-[86dvh] bg-[#F3F5F8] sm:rounded-[28px] overflow-hidden flex flex-col shadow-2xl animate-pact-in"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {/* Native iOS-Style Top Bar */}
+          <header className="shrink-0 bg-[#F3F5F8]/95 backdrop-blur-md px-4 pt-10 sm:pt-5 pb-3 flex items-center justify-between">
+            <button
+              type="button"
+              onClick={onClose}
+              className="h-9 w-9 rounded-full bg-white border border-slate-200/80 shadow-xs flex items-center justify-center text-slate-700 hover:bg-slate-50 active:scale-95 transition-all"
+              aria-label="Close Settings"
+            >
+              <ChevronLeft className="w-5 h-5" />
+            </button>
+            <h2 className="text-base font-bold tracking-tight text-slate-900">Settings</h2>
+            <div className="w-9" />
+          </header>
 
-        <div className="p-5 space-y-6">
-          {/* Shared Supabase Auth Section */}
-          <section className="space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-[#1B4332]" />
-                <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-[#5E5A52]">
-                  Unified Account (Pact & Synk)
-                </h3>
+          {/* Scrollable Grouped Sections */}
+          <div className="flex-1 overflow-y-auto px-4 pb-8 space-y-6 safe-bottom">
+            {/* Account Group */}
+            <section className="space-y-2">
+              <p className="px-2 text-xs font-semibold text-slate-500">Account</p>
+              <div className="bg-white rounded-2xl border border-slate-200/70 divide-y divide-slate-100 overflow-hidden shadow-xs">
+                {user ? (
+                  <>
+                    <div className="px-4 py-3.5 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="h-10 w-10 rounded-full bg-[#0B0F17] text-white flex items-center justify-center text-sm font-bold shrink-0">
+                          {(user.email?.[0] ?? 'P').toUpperCase()}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-slate-900 truncate">
+                            {user.email}
+                          </p>
+                          <p className="text-[11px] font-medium text-emerald-600 flex items-center gap-1 mt-0.5">
+                            <Cloud className="w-3 h-3" />
+                            {cloudSyncStatus === 'syncing' ? 'Syncing cloud...' : 'Cloud synced'}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const ok = await confirm({
+                          title: 'Sign out of Pact?',
+                          description: 'Cloud sync will pause until you sign back in.',
+                          confirmLabel: 'Sign Out',
+                        });
+                        if (!ok) return;
+                        await signOut();
+                        toast({
+                          title: 'Signed out',
+                          description: 'Switched back to local mode.',
+                          tone: 'info',
+                        });
+                      }}
+                      className="w-full px-4 py-3.5 flex items-center justify-between hover:bg-slate-50 transition-colors text-left"
+                    >
+                      <div className="flex items-center gap-3">
+                        <div className="h-9 w-9 rounded-xl bg-slate-100 flex items-center justify-center text-slate-700">
+                          <LogOut className="w-4 h-4" />
+                        </div>
+                        <span className="text-sm font-medium text-slate-900">Sign Out</span>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-slate-300" />
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => openAuth('signin')}
+                      className="w-full px-4 py-3.5 flex items-center justify-between hover:bg-slate-50 transition-colors text-left"
+                    >
+                      <div className="flex items-center gap-3">
+                        <div className="h-9 w-9 rounded-xl bg-[#0B0F17] text-emerald-400 flex items-center justify-center">
+                          <LogIn className="w-4 h-4" />
+                        </div>
+                        <div>
+                          <p className="text-sm font-semibold text-slate-900">Sign In to Pact</p>
+                          <p className="text-[11px] text-slate-400">
+                            Sync across devices · works with Synk ID
+                          </p>
+                        </div>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-slate-300" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => openAuth('signup')}
+                      className="w-full px-4 py-3.5 flex items-center justify-between hover:bg-slate-50 transition-colors text-left"
+                    >
+                      <div className="flex items-center gap-3">
+                        <div className="h-9 w-9 rounded-xl bg-slate-100 flex items-center justify-center text-slate-700">
+                          <User className="w-4 h-4" />
+                        </div>
+                        <span className="text-sm font-medium text-slate-900">Create Account</span>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-slate-300" />
+                    </button>
+                  </>
+                )}
               </div>
-              <span
-                className={`text-[11px] font-medium px-2 py-0.5 rounded-full border ${
-                  user
-                    ? 'bg-[#EBF3EE] text-[#1B4332] border-[#C6DFD0]'
-                    : supabaseReady
-                      ? 'bg-[#F1EFEA] text-[#5E5A52] border-[#E5E1D8]'
-                      : 'bg-[#FBF1E6] text-[#9A5012] border-[#EED3B3]'
-                }`}
-              >
-                {user ? 'Connected' : supabaseReady ? 'Signed Out' : 'Local-First Mode'}
-              </span>
-            </div>
+            </section>
 
-            {user ? (
-              <div className="p-4 rounded-xl bg-[#F8F7F4] border border-[#E5E1D8] flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-sm font-medium text-[#141311] truncate">{user.email}</p>
-                  <p className="text-xs text-[#5E5A52]">
-                    Same Supabase identity works across Pact and Synk independently.
-                  </p>
+            {/* General Preferences Group */}
+            <section className="space-y-2">
+              <p className="px-2 text-xs font-semibold text-slate-500">General</p>
+              <div className="bg-white rounded-2xl border border-slate-200/70 divide-y divide-slate-100 overflow-hidden shadow-xs">
+                {/* Currency Row */}
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => setExpanded((v) => (v === 'currency' ? null : 'currency'))}
+                    className="w-full px-4 py-3.5 flex items-center justify-between hover:bg-slate-50 transition-colors"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="h-9 w-9 rounded-xl bg-slate-100 flex items-center justify-center text-slate-700">
+                        <Coins className="w-4 h-4" />
+                      </div>
+                      <span className="text-sm font-medium text-slate-900">Currency</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-xs font-mono-num font-semibold text-slate-500">
+                        {state.settings.currency}
+                      </span>
+                      <ChevronRight
+                        className={`w-4 h-4 text-slate-300 transition-transform ${
+                          expanded === 'currency' ? 'rotate-90' : ''
+                        }`}
+                      />
+                    </div>
+                  </button>
+                  {expanded === 'currency' && (
+                    <div className="px-4 pb-3.5 pt-1 flex flex-wrap gap-2 bg-slate-50/70">
+                      {(['KES', 'USD', 'EUR', 'GBP'] as const).map((cur) => (
+                        <button
+                          key={cur}
+                          type="button"
+                          onClick={() => {
+                            updateSettings({ currency: cur });
+                            setExpanded(null);
+                            toast({ title: 'Currency updated', description: cur, tone: 'success' });
+                          }}
+                          className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-colors ${
+                            state.settings.currency === cur
+                              ? 'bg-slate-900 text-white'
+                              : 'bg-white border border-slate-200 text-slate-600'
+                          }`}
+                        >
+                          {cur}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
+
+                {/* Survival Mode Trigger Row */}
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => setExpanded((v) => (v === 'threshold' ? null : 'threshold'))}
+                    className="w-full px-4 py-3.5 flex items-center justify-between hover:bg-slate-50 transition-colors"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="h-9 w-9 rounded-xl bg-slate-100 flex items-center justify-center text-slate-700">
+                        <ShieldAlert className="w-4 h-4" />
+                      </div>
+                      <span className="text-sm font-medium text-slate-900">Survival Trigger</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-xs font-mono-num font-semibold text-slate-500">
+                        {formatCurrency(state.settings.survivalThreshold, state.settings.currency, true)}
+                      </span>
+                      <ChevronRight
+                        className={`w-4 h-4 text-slate-300 transition-transform ${
+                          expanded === 'threshold' ? 'rotate-90' : ''
+                        }`}
+                      />
+                    </div>
+                  </button>
+                  {expanded === 'threshold' && (
+                    <div className="px-4 pb-3.5 pt-1 bg-slate-50/70">
+                      <input
+                        type="number"
+                        min={0}
+                        step={100}
+                        value={state.settings.survivalThreshold}
+                        onChange={(e) =>
+                          updateSettings({
+                            survivalThreshold: Math.max(0, Number(e.target.value) || 0),
+                          })
+                        }
+                        className="w-full px-3.5 py-2 text-sm font-mono-num bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-slate-900"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {/* Cycle Days Left Row */}
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => setExpanded((v) => (v === 'days' ? null : 'days'))}
+                    className="w-full px-4 py-3.5 flex items-center justify-between hover:bg-slate-50 transition-colors"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="h-9 w-9 rounded-xl bg-slate-100 flex items-center justify-center text-slate-700">
+                        <Calendar className="w-4 h-4" />
+                      </div>
+                      <span className="text-sm font-medium text-slate-900">Days Left in Cycle</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-xs font-mono-num font-semibold text-slate-500">
+                        {state.settings.daysLeftInCycle}d
+                      </span>
+                      <ChevronRight
+                        className={`w-4 h-4 text-slate-300 transition-transform ${
+                          expanded === 'days' ? 'rotate-90' : ''
+                        }`}
+                      />
+                    </div>
+                  </button>
+                  {expanded === 'days' && (
+                    <div className="px-4 pb-3.5 pt-1 bg-slate-50/70">
+                      <input
+                        type="number"
+                        min={1}
+                        max={31}
+                        value={state.settings.daysLeftInCycle}
+                        onChange={(e) =>
+                          updateSettings({
+                            daysLeftInCycle: Math.max(1, Number(e.target.value) || 1),
+                          })
+                        }
+                        className="w-full px-3.5 py-2 text-sm font-mono-num bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-slate-900"
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+            </section>
+
+            {/* Connected Apps Group */}
+            <section className="space-y-2">
+              <p className="px-2 text-xs font-semibold text-slate-500">Connected Apps</p>
+              <div className="bg-white rounded-2xl border border-slate-200/70 overflow-hidden shadow-xs">
+                <div className="px-4 py-3.5 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="h-9 w-9 rounded-xl bg-slate-100 flex items-center justify-center text-slate-700">
+                      <Link2 className="w-4 h-4" />
+                    </div>
+                    <span className="text-sm font-medium text-slate-900">Synk Wishlist Bridge</span>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={state.settings.synkBridgeEnabled}
+                    onClick={() => {
+                      const next = !state.settings.synkBridgeEnabled;
+                      updateSettings({ synkBridgeEnabled: next });
+                      toast({
+                        title: next ? 'Synk Bridge enabled' : 'Synk Bridge disabled',
+                        description: next
+                          ? 'Inspect and import Synk wishlists from Vision Board.'
+                          : 'Running completely standalone.',
+                        tone: 'info',
+                      });
+                    }}
+                    className={`shrink-0 h-7 w-12 rounded-full transition-colors p-0.5 ${
+                      state.settings.synkBridgeEnabled ? 'bg-emerald-500' : 'bg-slate-200'
+                    }`}
+                    aria-label="Toggle Synk Bridge"
+                  >
+                    <span
+                      className={`block h-6 w-6 rounded-full bg-white shadow-sm transition-transform ${
+                        state.settings.synkBridgeEnabled ? 'translate-x-5' : 'translate-x-0'
+                      }`}
+                    />
+                  </button>
+                </div>
+              </div>
+            </section>
+
+            {/* Data Group */}
+            <section className="space-y-2">
+              <p className="px-2 text-xs font-semibold text-slate-500">Data</p>
+              <div className="bg-white rounded-2xl border border-slate-200/70 overflow-hidden shadow-xs">
                 <button
                   type="button"
                   onClick={async () => {
                     const ok = await confirm({
-                      title: 'Sign out of Pact?',
-                      description: 'Cloud sync will pause until you sign back in.',
-                      confirmLabel: 'Sign Out',
+                      title: 'Clear all local data?',
+                      description:
+                        'This wipes every locally stored transaction, debt, reset bucket, and vision item on this device.',
+                      confirmLabel: 'Clear Everything',
+                      tone: 'danger',
                     });
                     if (!ok) return;
-                    await signOut();
-                    toast({ title: 'Signed out', description: 'Switched to local mode.', tone: 'info' });
+                    clearLocalData();
+                    toast({
+                      title: 'Local workspace cleared',
+                      description: 'Fresh empty workspace ready.',
+                      tone: 'warning',
+                    });
+                    onClose();
                   }}
-                  className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E5E1D8] bg-white text-xs font-medium text-[#141311] hover:bg-[#F1EFEA]"
+                  className="w-full px-4 py-3.5 flex items-center justify-between hover:bg-rose-50/50 transition-colors text-left"
                 >
-                  <LogOut className="w-3.5 h-3.5" />
-                  Sign Out
+                  <div className="flex items-center gap-3">
+                    <div className="h-9 w-9 rounded-xl bg-rose-50 flex items-center justify-center text-rose-600">
+                      <Trash2 className="w-4 h-4" />
+                    </div>
+                    <span className="text-sm font-medium text-rose-600">Clear Local Data</span>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-rose-300" />
                 </button>
               </div>
-            ) : supabaseReady ? (
-              <form onSubmit={handleAuth} className="p-4 rounded-xl bg-[#F8F7F4] border border-[#E5E1D8] space-y-3">
-                <div className="grid grid-cols-2 p-1 rounded-lg bg-[#EAE7E0]">
-                  <button
-                    type="button"
-                    onClick={() => setAuthMode('signin')}
-                    className={`py-1.5 text-xs font-semibold rounded-md ${
-                      authMode === 'signin' ? 'bg-white text-[#141311]' : 'text-[#5E5A52]'
-                    }`}
-                  >
-                    Sign In
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setAuthMode('signup')}
-                    className={`py-1.5 text-xs font-semibold rounded-md ${
-                      authMode === 'signup' ? 'bg-white text-[#141311]' : 'text-[#5E5A52]'
-                    }`}
-                  >
-                    Create Account
-                  </button>
-                </div>
-
-                {authMode === 'signup' && (
-                  <input
-                    type="text"
-                    required
-                    placeholder="Username (shared with Synk)"
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value)}
-                    className="w-full px-3 py-2 text-sm bg-white border border-[#E5E1D8] rounded-lg focus:outline-none focus:border-[#141311]"
-                  />
-                )}
-                <input
-                  type="email"
-                  required
-                  placeholder="Email address"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="w-full px-3 py-2 text-sm bg-white border border-[#E5E1D8] rounded-lg focus:outline-none focus:border-[#141311]"
-                />
-                <input
-                  type="password"
-                  required
-                  minLength={6}
-                  placeholder="Password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="w-full px-3 py-2 text-sm bg-white border border-[#E5E1D8] rounded-lg focus:outline-none focus:border-[#141311]"
-                />
-
-                {authError && <p className="text-xs text-[#991B1B]">{authError}</p>}
-                {authSuccess && <p className="text-xs text-[#1B4332]">{authSuccess}</p>}
-
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="w-full py-2.5 rounded-lg bg-[#141311] text-white text-xs font-semibold hover:bg-[#2A2824] disabled:opacity-50"
-                >
-                  {submitting
-                    ? 'Authenticating...'
-                    : authMode === 'signin'
-                      ? 'Sign In with Pact / Synk Account'
-                      : 'Create Unified Account'}
-                </button>
-              </form>
-            ) : (
-              <div className="p-4 rounded-xl bg-[#F8F7F4] border border-[#E5E1D8] text-xs text-[#5E5A52] leading-relaxed">
-                Running in local-first mode. Set{' '}
-                <code className="font-mono-num text-[#141311]">NEXT_PUBLIC_SUPABASE_URL</code> and{' '}
-                <code className="font-mono-num text-[#141311]">NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY</code>{' '}
-                to the same Supabase project as Synk to enable single-account sign-in and cloud sync.
-              </div>
-            )}
-          </section>
-
-          {/* Preferences */}
-          <section className="space-y-3 pt-4 border-t border-[#E5E1D8]">
-            <h3 className="text-xs font-semibold uppercase tracking-[0.12em] text-[#5E5A52]">
-              Cycle & Discipline Thresholds
-            </h3>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-[11px] font-medium text-[#8A857B] mb-1">
-                  Currency
-                </label>
-                <select
-                  value={state.settings.currency}
-                  onChange={(e) => updateSettings({ currency: e.target.value })}
-                  className="w-full px-3 py-2 text-sm bg-white border border-[#E5E1D8] rounded-lg"
-                >
-                  <option value="KES">KES (Kenyan Shilling)</option>
-                  <option value="USD">USD (US Dollar)</option>
-                  <option value="EUR">EUR (Euro)</option>
-                  <option value="GBP">GBP (British Pound)</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-[11px] font-medium text-[#8A857B] mb-1">
-                  Days Left in Cycle
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  max={31}
-                  value={state.settings.daysLeftInCycle}
-                  onChange={(e) =>
-                    updateSettings({ daysLeftInCycle: Math.max(1, Number(e.target.value) || 1) })
-                  }
-                  className="w-full px-3 py-2 text-sm font-mono-num bg-white border border-[#E5E1D8] rounded-lg"
-                />
-              </div>
-              <div className="col-span-2">
-                <label className="block text-[11px] font-medium text-[#8A857B] mb-1">
-                  Survival Mode Trigger ({state.settings.currency})
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  step={100}
-                  value={state.settings.survivalThreshold}
-                  onChange={(e) =>
-                    updateSettings({ survivalThreshold: Math.max(0, Number(e.target.value) || 0) })
-                  }
-                  className="w-full px-3 py-2 text-sm font-mono-num bg-white border border-[#E5E1D8] rounded-lg"
-                />
-              </div>
-            </div>
-
-            {/* Optional Synk Bridge */}
-            <div className="p-3.5 rounded-xl bg-[#F8F7F4] border border-[#E5E1D8] flex items-center justify-between gap-3">
-              <div className="flex items-start gap-2.5">
-                <Link2 className="w-4 h-4 text-[#5E5A52] mt-0.5 shrink-0" />
-                <div>
-                  <p className="text-xs font-semibold text-[#141311]">Optional Synk Bridge</p>
-                  <p className="text-[11px] text-[#5E5A52]">
-                    Surface Synk wishlist goals inside Vision Board when both apps share Supabase.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  const next = !state.settings.synkBridgeEnabled;
-                  updateSettings({ synkBridgeEnabled: next });
-                  toast({
-                    title: next ? 'Synk Bridge enabled' : 'Synk Bridge disabled',
-                    description: next
-                      ? 'You can now inspect and import Synk wishlist items from Vision Board.'
-                      : 'Pact is running fully standalone.',
-                    tone: 'info',
-                  });
-                }}
-                className={`shrink-0 h-6 w-11 rounded-full transition-colors p-0.5 ${
-                  state.settings.synkBridgeEnabled ? 'bg-[#1B4332]' : 'bg-[#D1CCC0]'
-                }`}
-                aria-label="Toggle Synk Bridge"
-              >
-                <span
-                  className={`block h-5 w-5 rounded-full bg-white transition-transform ${
-                    state.settings.synkBridgeEnabled ? 'translate-x-5' : 'translate-x-0'
-                  }`}
-                />
-              </button>
-            </div>
-          </section>
-
-          {/* Clear Local Storage */}
-          <section className="pt-4 border-t border-[#E5E1D8] flex items-center justify-between">
-            <div>
-              <p className="text-xs font-semibold text-[#141311]">Clear Local Data</p>
-              <p className="text-[11px] text-[#8A857B]">
-                Wipes all locally stored entries and resets this device to an empty workspace.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={async () => {
-                const ok = await confirm({
-                  title: 'Clear all local data?',
-                  description:
-                    'This wipes every locally stored transaction, debt, reset bucket, and vision item on this device.',
-                  confirmLabel: 'Clear Everything',
-                  tone: 'danger',
-                });
-                if (!ok) return;
-                clearLocalData();
-                toast({
-                  title: 'Local workspace cleared',
-                  description: 'Fresh empty workspace ready.',
-                  tone: 'warning',
-                });
-                onClose();
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E5E1D8] text-xs font-medium text-[#5E5A52] hover:text-[#991B1B] hover:bg-[#FCECEC]"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              Clear All
-            </button>
-          </section>
-
-          {authSuccess && (
-            <div className="flex items-center gap-2 text-xs text-[#1B4332]">
-              <Check className="w-3.5 h-3.5" />
-              <span>{authSuccess}</span>
-            </div>
-          )}
+            </section>
+          </div>
         </div>
       </div>
-    </div>
+
+      {/* Dedicated Full-Screen Auth Experience */}
+      <AuthScreen
+        open={authOpen}
+        initialMode={authMode}
+        onClose={() => setAuthOpen(false)}
+      />
+    </>
   );
 }
