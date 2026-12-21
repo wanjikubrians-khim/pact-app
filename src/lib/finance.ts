@@ -106,60 +106,98 @@ export function computeCashSummary(
   };
 }
 
+export function makeSubEndpointId(walletId: string, subId: string): string {
+  return `sub:${walletId}:${subId}`;
+}
+
+export function parseSubEndpointId(
+  endpointId?: string
+): { walletId: string; subId: string } | null {
+  if (!endpointId || !endpointId.startsWith('sub:')) return null;
+  const parts = endpointId.split(':');
+  if (parts.length < 3) return null;
+  return { walletId: parts[1], subId: parts.slice(2).join(':') };
+}
+
+export function resolveEndpointName(wallets: Wallet[], endpointId?: string): string {
+  if (!endpointId) return wallets[0]?.name ?? 'Wallet';
+  const subRef = parseSubEndpointId(endpointId);
+  if (subRef) {
+    const parent = wallets.find((w) => w.id === subRef.walletId);
+    const sub = parent?.subAccounts?.find((s) => s.id === subRef.subId);
+    if (sub) return sub.name;
+  }
+  return wallets.find((w) => w.id === endpointId)?.name ?? 'Wallet';
+}
+
 export interface WalletBalance {
   wallet: Wallet;
   liquidBalance: number;
   subSavingsTotal: number;
+  subBalances: Record<string, number>;
   balance: number; // total = liquidBalance + subSavingsTotal (loans excluded from assets)
 }
 
 export function computeWalletBalances(
   wallets: Wallet[],
   transactions: Transaction[]
-): { items: WalletBalance[]; totalBalance: number } {
-  const balances = new Map<string, number>();
+): { items: WalletBalance[]; endpointBalances: Record<string, number>; totalBalance: number } {
+  const endpointBalances: Record<string, number> = {};
+
   for (const w of wallets) {
-    balances.set(w.id, w.openingBalance);
+    endpointBalances[w.id] = w.openingBalance;
+    for (const s of w.subAccounts ?? []) {
+      endpointBalances[makeSubEndpointId(w.id, s.id)] = s.balance;
+    }
   }
 
   const defaultWalletId = wallets[0]?.id;
 
   for (const tx of transactions) {
     if (tx.status === 'deferred') continue;
-    const sourceId = tx.walletId && balances.has(tx.walletId) ? tx.walletId : defaultWalletId;
+    const sourceId =
+      tx.walletId && tx.walletId in endpointBalances ? tx.walletId : defaultWalletId;
     if (!sourceId) continue;
 
     if (tx.kind === 'inflow') {
-      balances.set(sourceId, (balances.get(sourceId) ?? 0) + tx.amount);
+      endpointBalances[sourceId] = (endpointBalances[sourceId] ?? 0) + tx.amount;
     } else if (tx.kind === 'outflow') {
-      balances.set(sourceId, (balances.get(sourceId) ?? 0) - tx.amount);
+      endpointBalances[sourceId] = (endpointBalances[sourceId] ?? 0) - tx.amount;
     } else if (tx.kind === 'transfer') {
       const fee = tx.transferFee ?? 0;
-      balances.set(sourceId, (balances.get(sourceId) ?? 0) - (tx.amount + fee));
-      if (tx.toWalletId && balances.has(tx.toWalletId)) {
-        balances.set(tx.toWalletId, (balances.get(tx.toWalletId) ?? 0) + tx.amount);
+      endpointBalances[sourceId] = (endpointBalances[sourceId] ?? 0) - (tx.amount + fee);
+      if (tx.toWalletId && tx.toWalletId in endpointBalances) {
+        endpointBalances[tx.toWalletId] = (endpointBalances[tx.toWalletId] ?? 0) + tx.amount;
       }
     }
   }
 
   const items = wallets.map((wallet) => {
-    const liquidBalance = Number((balances.get(wallet.id) ?? 0).toFixed(2));
-    const subSavingsTotal = Number(
-      (wallet.subAccounts ?? [])
-        .filter((s) => s.kind !== 'loan')
-        .reduce((sum, s) => sum + s.balance, 0)
-        .toFixed(2)
-    );
+    const liquidBalance = Number((endpointBalances[wallet.id] ?? 0).toFixed(2));
+    const subBalances: Record<string, number> = {};
+    let subSavingsTotal = 0;
+
+    for (const s of wallet.subAccounts ?? []) {
+      const ep = makeSubEndpointId(wallet.id, s.id);
+      const val = Number((endpointBalances[ep] ?? 0).toFixed(2));
+      subBalances[s.id] = val;
+      if (s.kind !== 'loan') {
+        subSavingsTotal += val;
+      }
+    }
+
+    subSavingsTotal = Number(subSavingsTotal.toFixed(2));
     const balance = Number((liquidBalance + subSavingsTotal).toFixed(2));
     return {
       wallet,
       liquidBalance,
       subSavingsTotal,
+      subBalances,
       balance,
     };
   });
   const totalBalance = Number(items.reduce((sum, i) => sum + i.balance, 0).toFixed(2));
-  return { items, totalBalance };
+  return { items, endpointBalances, totalBalance };
 }
 
 export interface DailySpendPoint {

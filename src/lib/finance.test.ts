@@ -9,6 +9,7 @@ import {
   computeWalletBalances,
   exportTransactionsToCsv,
   formatCurrency,
+  makeSubEndpointId,
   parseCsvToTransactions,
 } from './finance';
 import { createEmptyPactState, shiftCycleKey } from './seed';
@@ -334,5 +335,34 @@ describe('Pact financial engine', () => {
     expect(mpesa?.subSavingsTotal).toBe(70000);
     expect(mpesa?.balance).toBe(80000);
     expect(summary.totalBalance).toBe(80000);
+  });
+
+  it('moves money internally from M-Pesa Main to Ziidi MMF without changing total M-Pesa balance', () => {
+    const empty = createEmptyPactState();
+    const wallets = empty.wallets.map((w) =>
+      w.id === 'w-mpesa' ? { ...w, openingBalance: 10000 } : w
+    );
+    const ziidiEndpoint = makeSubEndpointId('w-mpesa', 'sub-ziidi');
+    const txs: Transaction[] = [
+      {
+        id: 't-int-1',
+        cycleKey: empty.settings.activeCycle,
+        kind: 'transfer',
+        title: 'M-Pesa to Ziidi MMF',
+        amount: 6000,
+        classification: 'savings',
+        status: 'confirmed',
+        occurredOn: '2026-12-22',
+        walletId: 'w-mpesa',
+        toWalletId: ziidiEndpoint,
+      },
+    ];
+
+    const summary = computeWalletBalances(wallets, txs);
+    const mpesa = summary.items.find((i) => i.wallet.id === 'w-mpesa');
+    expect(mpesa?.liquidBalance).toBe(4000);
+    expect(mpesa?.subBalances['sub-ziidi']).toBe(6000);
+    expect(mpesa?.subSavingsTotal).toBe(6000);
+    expect(mpesa?.balance).toBe(10000);
   });
 });

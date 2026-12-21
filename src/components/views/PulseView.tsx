@@ -25,6 +25,8 @@ import {
   computeResetSummary,
   computeWalletBalances,
   formatCurrency,
+  parseSubEndpointId,
+  resolveEndpointName,
 } from '@/lib/finance';
 import { parseMpesaSms } from '@/lib/mpesa';
 import { usePact } from '@/lib/store';
@@ -71,11 +73,6 @@ export function PulseView({ onNavigate, onOpenWalletLedger, onOpenQuickLog }: Pu
   const debt = computeDebtSummary(state.debts);
   const reset = computeResetSummary(state.resetPlan);
   const walletSummary = computeWalletBalances(state.wallets, state.transactions);
-
-  const walletMap = useMemo(
-    () => new Map(state.wallets.map((w) => [w.id, w.name])),
-    [state.wallets]
-  );
 
   const recentTx = useMemo(
     () => state.transactions.filter((t) => t.cycleKey === activeCycle).slice(0, 5),
@@ -343,8 +340,10 @@ export function PulseView({ onNavigate, onOpenWalletLedger, onOpenQuickLog }: Pu
             </button>
           ) : (
             recentTx.map((tx) => {
-              const wLabel = tx.walletId ? walletMap.get(tx.walletId) : state.wallets[0]?.name;
-              const destLabel = tx.toWalletId ? walletMap.get(tx.toWalletId) : null;
+              const wLabel = resolveEndpointName(state.wallets, tx.walletId);
+              const destLabel = tx.toWalletId
+                ? resolveEndpointName(state.wallets, tx.toWalletId)
+                : null;
               return (
                 <div key={tx.id} className="px-4 py-3.5 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
@@ -500,8 +499,10 @@ export function PulseView({ onNavigate, onOpenWalletLedger, onOpenQuickLog }: Pu
         const walletTx = liveWallet
           ? state.transactions
               .filter((tx) => {
-                const src = tx.walletId ?? state.wallets[0]?.id;
-                return src === liveWallet.id || tx.toWalletId === liveWallet.id;
+                const srcRaw = tx.walletId ?? state.wallets[0]?.id;
+                const srcParent = parseSubEndpointId(srcRaw)?.walletId ?? srcRaw;
+                const dstParent = parseSubEndpointId(tx.toWalletId)?.walletId ?? tx.toWalletId;
+                return srcParent === liveWallet.id || dstParent === liveWallet.id;
               })
               .slice(0, 6)
           : [];
@@ -823,8 +824,9 @@ export function PulseView({ onNavigate, onOpenWalletLedger, onOpenQuickLog }: Pu
                         <div className="grid grid-cols-2 gap-2.5">
                           {(liveWallet.subAccounts ?? []).map((sub) => {
                             const isFuliza = sub.name.toLowerCase().includes('fuliza');
+                            const liveSubBal = walletMetrics?.subBalances[sub.id] ?? sub.balance;
                             const displayBal =
-                              isFuliza && fulizaRemaining !== null ? fulizaRemaining : sub.balance;
+                              isFuliza && fulizaRemaining !== null ? fulizaRemaining : liveSubBal;
                             const isEditing = editingSubId === sub.id;
 
                             return (

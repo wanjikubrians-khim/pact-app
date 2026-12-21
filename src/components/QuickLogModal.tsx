@@ -2,7 +2,12 @@
 
 import React, { useEffect, useState } from 'react';
 import { ArrowLeftRight, X } from 'lucide-react';
-import { computeWalletBalances, formatCurrency } from '@/lib/finance';
+import {
+  computeWalletBalances,
+  formatCurrency,
+  makeSubEndpointId,
+  resolveEndpointName,
+} from '@/lib/finance';
 import { usePact } from '@/lib/store';
 import { useFeedback } from '@/components/ui/FeedbackProvider';
 import type { TransactionClassification, TransactionKind, TransactionStatus } from '@/lib/types';
@@ -58,8 +63,12 @@ export function QuickLogModal({
     if (!open) return;
     setKind(initialKind);
     const nextFrom = initialWalletId ?? state.wallets[0]?.id ?? 'w-mpesa';
+    const parentMpesa = state.wallets.find((w) => w.id === nextFrom && w.type === 'mpesa');
+    const firstMpesaSub = parentMpesa?.subAccounts?.find((s) => s.kind !== 'loan');
     const nextTo =
-      state.wallets.find((w) => w.id !== nextFrom)?.id ?? state.wallets[0]?.id ?? 'w-cash';
+      initialKind === 'transfer' && parentMpesa && firstMpesaSub
+        ? makeSubEndpointId(parentMpesa.id, firstMpesaSub.id)
+        : state.wallets.find((w) => w.id !== nextFrom)?.id ?? state.wallets[0]?.id ?? 'w-cash';
     setWalletId(nextFrom);
     setToWalletId(nextTo);
   }, [open, initialKind, initialWalletId, state.wallets]);
@@ -67,9 +76,39 @@ export function QuickLogModal({
   if (!open) return null;
 
   const walletBalances = computeWalletBalances(state.wallets, state.transactions);
-  const balanceMap = new Map(walletBalances.items.map((i) => [i.wallet.id, i.balance]));
-  const fromBalance = balanceMap.get(walletId) ?? 0;
-  const toBalance = balanceMap.get(toWalletId) ?? 0;
+  const fromBalance = walletBalances.endpointBalances[walletId] ?? 0;
+  const toBalance = walletBalances.endpointBalances[toWalletId] ?? 0;
+
+  const renderTransferOptions = () => (
+    <>
+      <optgroup label="Wallets">
+        {state.wallets.map((w) => (
+          <option key={w.id} value={w.id}>
+            {w.subAccounts && w.subAccounts.length > 0 ? `${w.name} (Main)` : w.name}
+          </option>
+        ))}
+      </optgroup>
+      {state.wallets
+        .filter((w) => (w.subAccounts ?? []).some((s) => s.kind !== 'loan'))
+        .map((w) => (
+          <optgroup
+            key={`grp-${w.id}`}
+            label={w.type === 'bank' ? `${w.name} Accounts` : `${w.name} Services`}
+          >
+            {(w.subAccounts ?? [])
+              .filter((s) => s.kind !== 'loan')
+              .map((s) => {
+                const ep = makeSubEndpointId(w.id, s.id);
+                return (
+                  <option key={ep} value={ep}>
+                    {s.name}
+                  </option>
+                );
+              })}
+          </optgroup>
+        ))}
+    </>
+  );
 
   const classOptions = kind === 'outflow' ? OUTFLOW_CLASSES : INFLOW_CLASSES;
 
@@ -93,20 +132,21 @@ export function QuickLogModal({
     if (!Number.isFinite(numericAmount) || numericAmount <= 0) return;
 
     const fromWallet = state.wallets.find((w) => w.id === walletId) ?? state.wallets[0];
-    const destWallet = state.wallets.find((w) => w.id === toWalletId);
 
     if (kind === 'transfer') {
-      if (!fromWallet || !destWallet || fromWallet.id === destWallet.id) {
+      if (!walletId || !toWalletId || walletId === toWalletId) {
         toast({
-          title: 'Choose two different wallets',
-          description: 'Select a different source and destination wallet.',
+          title: 'Choose two different accounts',
+          description: 'Select a different source and destination.',
           tone: 'warning',
         });
         return;
       }
 
+      const fromName = resolveEndpointName(state.wallets, walletId);
+      const destName = resolveEndpointName(state.wallets, toWalletId);
       const fee = Math.max(0, Number(transferFee) || 0);
-      const label = title.trim() || `${fromWallet.name} to ${destWallet.name}`;
+      const label = title.trim() || `${fromName} to ${destName}`;
 
       addTransaction({
         cycleKey: state.settings.activeCycle,
@@ -116,15 +156,15 @@ export function QuickLogModal({
         classification: 'savings',
         status: 'confirmed',
         occurredOn,
-        walletId: fromWallet.id,
-        toWalletId: destWallet.id,
+        walletId,
+        toWalletId,
         transferFee: fee > 0 ? fee : undefined,
         notes: notes.trim() || undefined,
       });
 
       toast({
         title: 'Transfer recorded',
-        description: `${fromWallet.name} to ${destWallet.name} · ${formatCurrency(numericAmount, state.settings.currency)}`,
+        description: `${fromName} to ${destName} · ${formatCurrency(numericAmount, state.settings.currency)}`,
         tone: 'success',
       });
     } else {
@@ -222,11 +262,7 @@ export function QuickLogModal({
                     className="w-full px-3 py-2.5 text-sm font-semibold bg-slate-50 rounded-xl text-slate-900 focus:outline-none"
                     aria-label="From wallet"
                   >
-                    {state.wallets.map((w) => (
-                      <option key={w.id} value={w.id}>
-                        {w.name}
-                      </option>
-                    ))}
+                    {renderTransferOptions()}
                   </select>
                   <p className="text-[11px] font-mono-num text-slate-400 px-1">
                     {formatCurrency(fromBalance, state.settings.currency, true)}
@@ -252,11 +288,7 @@ export function QuickLogModal({
                     className="w-full px-3 py-2.5 text-sm font-semibold bg-slate-50 rounded-xl text-slate-900 focus:outline-none"
                     aria-label="To wallet"
                   >
-                    {state.wallets.map((w) => (
-                      <option key={w.id} value={w.id}>
-                        {w.name}
-                      </option>
-                    ))}
+                    {renderTransferOptions()}
                   </select>
                   <p className="text-[11px] font-mono-num text-slate-400 px-1">
                     {formatCurrency(toBalance, state.settings.currency, true)}

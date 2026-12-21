@@ -17,6 +17,8 @@ import {
   exportTransactionsToCsv,
   formatCurrency,
   parseCsvToTransactions,
+  parseSubEndpointId,
+  resolveEndpointName,
 } from '@/lib/finance';
 import { formatCycleLabel } from '@/lib/seed';
 import { usePact } from '@/lib/store';
@@ -60,11 +62,6 @@ export function LedgerView({ onOpenQuickLog, initialWalletFilter = 'all' }: Ledg
   const mask = (amount: number, compact = false) =>
     hideBalances ? `${currency} •••••` : formatCurrency(amount, currency, compact);
 
-  const walletMap = useMemo(
-    () => new Map(state.wallets.map((w) => [w.id, w.name])),
-    [state.wallets]
-  );
-
   const cycleTransactions = useMemo(
     () => state.transactions.filter((t) => t.cycleKey === activeCycle),
     [state.transactions, activeCycle]
@@ -75,8 +72,10 @@ export function LedgerView({ onOpenQuickLog, initialWalletFilter = 'all' }: Ledg
     return cycleTransactions.filter((tx) => {
       if (kindFilter !== 'all' && tx.kind !== kindFilter) return false;
       if (walletFilter !== 'all') {
-        const txWallet = tx.walletId ?? state.wallets[0]?.id;
-        if (txWallet !== walletFilter && tx.toWalletId !== walletFilter) return false;
+        const srcRaw = tx.walletId ?? state.wallets[0]?.id;
+        const srcParent = parseSubEndpointId(srcRaw)?.walletId ?? srcRaw;
+        const dstParent = parseSubEndpointId(tx.toWalletId)?.walletId ?? tx.toWalletId;
+        if (srcParent !== walletFilter && dstParent !== walletFilter) return false;
       }
       if (q && !`${tx.title} ${tx.notes ?? ''}`.toLowerCase().includes(q)) return false;
       return true;
@@ -286,8 +285,10 @@ export function LedgerView({ onOpenQuickLog, initialWalletFilter = 'all' }: Ledg
               </div>
             ) : (
               filtered.map((tx) => {
-                const wLabel = tx.walletId ? walletMap.get(tx.walletId) : state.wallets[0]?.name;
-                const destLabel = tx.toWalletId ? walletMap.get(tx.toWalletId) : null;
+                const wLabel = resolveEndpointName(state.wallets, tx.walletId);
+                const destLabel = tx.toWalletId
+                  ? resolveEndpointName(state.wallets, tx.toWalletId)
+                  : null;
                 return (
                   <div
                     key={tx.id}
