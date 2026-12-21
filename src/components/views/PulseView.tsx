@@ -227,23 +227,29 @@ export function PulseView({ onNavigate, onOpenQuickLog }: PulseViewProps) {
           </div>
 
           <div className="space-y-3.5">
-            {breakdownRows.map((row) => {
-              const pct =
-                cash.totalOutflows > 0 ? Math.round((row.amount / cash.totalOutflows) * 100) : 0;
-              return (
-                <div key={row.label}>
-                  <div className="flex items-center justify-between text-xs mb-1.5">
-                    <span className="font-medium text-[#141311]">{row.label}</span>
-                    <span className="font-mono-num text-[#5E5A52]">
-                      {formatCurrency(row.amount, currency)} ({pct}%)
-                    </span>
+            {breakdownRows.length === 0 ? (
+              <div className="py-8 text-center text-xs text-[#8A857B]">
+                No outflows recorded for this cycle yet. Log an entry to see capital allocation.
+              </div>
+            ) : (
+              breakdownRows.map((row) => {
+                const pct =
+                  cash.totalOutflows > 0 ? Math.round((row.amount / cash.totalOutflows) * 100) : 0;
+                return (
+                  <div key={row.label}>
+                    <div className="flex items-center justify-between text-xs mb-1.5">
+                      <span className="font-medium text-[#141311]">{row.label}</span>
+                      <span className="font-mono-num text-[#5E5A52]">
+                        {formatCurrency(row.amount, currency)} ({pct}%)
+                      </span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-[#F1EFEA] overflow-hidden">
+                      <div className={`h-full rounded-full ${row.color}`} style={{ width: `${pct}%` }} />
+                    </div>
                   </div>
-                  <div className="h-1.5 rounded-full bg-[#F1EFEA] overflow-hidden">
-                    <div className={`h-full rounded-full ${row.color}`} style={{ width: `${pct}%` }} />
-                  </div>
-                </div>
-              );
-            })}
+                );
+              })
+            )}
           </div>
 
           {cash.shockOutflows > 0 && (
@@ -312,32 +318,38 @@ export function PulseView({ onNavigate, onOpenQuickLog }: PulseViewProps) {
           )}
 
           <div className="space-y-2.5">
-            {state.pacts.map((pact) => (
-              <div
-                key={pact.id}
-                className="p-3.5 rounded-xl bg-[#F8F7F4] border border-[#E5E1D8] flex items-start justify-between gap-3"
-              >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <Target className="w-3.5 h-3.5 text-[#1B4332] shrink-0" />
-                    <p className="text-sm font-semibold text-[#141311] truncate">{pact.title}</p>
-                  </div>
-                  <p className="text-xs text-[#5E5A52] mt-1 leading-relaxed">{pact.description}</p>
-                  <p className="text-[11px] font-mono-num text-[#8A857B] mt-1.5 uppercase tracking-wider">
-                    {pact.streakDays}d streak · {pact.cadence}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => checkInPact(pact.id)}
-                  className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-[#E5E1D8] text-xs font-semibold text-[#1B4332] hover:bg-[#EBF3EE] hover:border-[#C6DFD0] transition-colors"
-                  title="Log daily check-in"
-                >
-                  <Check className="w-3.5 h-3.5" />
-                  Honor
-                </button>
+            {state.pacts.length === 0 ? (
+              <div className="py-8 text-center text-xs text-[#8A857B]">
+                No discipline pacts set yet. Add a personal financial rule to track your streak.
               </div>
-            ))}
+            ) : (
+              state.pacts.map((pact) => (
+                <div
+                  key={pact.id}
+                  className="p-3.5 rounded-xl bg-[#F8F7F4] border border-[#E5E1D8] flex items-start justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <Target className="w-3.5 h-3.5 text-[#1B4332] shrink-0" />
+                      <p className="text-sm font-semibold text-[#141311] truncate">{pact.title}</p>
+                    </div>
+                    <p className="text-xs text-[#5E5A52] mt-1 leading-relaxed">{pact.description}</p>
+                    <p className="text-[11px] font-mono-num text-[#8A857B] mt-1.5 uppercase tracking-wider">
+                      {pact.streakDays}d streak · {pact.cadence}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => checkInPact(pact.id)}
+                    className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-[#E5E1D8] text-xs font-semibold text-[#1B4332] hover:bg-[#EBF3EE] hover:border-[#C6DFD0] transition-colors"
+                    title="Log daily check-in"
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                    Honor
+                  </button>
+                </div>
+              ))
+            )}
           </div>
         </section>
       </div>

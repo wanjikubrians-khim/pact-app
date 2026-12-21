@@ -3,7 +3,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from './supabase/client';
-import { INITIAL_PACT_STATE } from './seed';
+import { createEmptyPactState } from './seed';
 import type {
   DebtItem,
   DisciplinePact,
@@ -15,7 +15,8 @@ import type {
   VisionItem,
 } from './types';
 
-const STORAGE_KEY = 'pact_state_v1';
+const LEGACY_STORAGE_KEY = 'pact_state_v1';
+const STORAGE_KEY = 'pact_state_v2';
 
 interface PactContextValue {
   state: PactState;
@@ -34,7 +35,9 @@ interface PactContextValue {
   deleteTransaction: (id: string) => void;
   // Reset Plan
   updateResetIncome: (netIncome: number) => void;
+  addResetBucket: (bucket: Omit<ResetBucket, 'id'>) => void;
   updateBucketBudget: (bucketId: string, budgetAmount: number) => void;
+  deleteResetBucket: (bucketId: string) => void;
   toggleResetLock: () => void;
   executeResetPlan: () => void;
   // Debts
@@ -50,11 +53,12 @@ interface PactContextValue {
   addDisciplinePact: (pact: Omit<DisciplinePact, 'id'>) => void;
   checkInPact: (pactId: string) => void;
   togglePactStatus: (pactId: string, status: DisciplinePact['status']) => void;
+  deleteDisciplinePact: (pactId: string) => void;
   // Settings & Bridge
   updateSettings: (patch: Partial<PactSettings>) => void;
   loadSynkWishlistBridge: () => Promise<void>;
   importSynkItemToVision: (item: SynkWishlistBridgeItem) => void;
-  resetDemoData: () => void;
+  clearLocalData: () => void;
 }
 
 const PactContext = createContext<PactContextValue | null>(null);
@@ -67,34 +71,34 @@ function makeId(prefix: string): string {
 }
 
 export function PactProvider({ children }: { children: React.ReactNode }) {
-  const [state, setState] = useState<PactState>(INITIAL_PACT_STATE);
+  const [state, setState] = useState<PactState>(() => createEmptyPactState());
   const [hydrated, setHydrated] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState(isSupabaseConfigured);
   const [synkItems, setSynkItems] = useState<SynkWishlistBridgeItem[]>([]);
   const [synkSyncStatus, setSynkSyncStatus] = useState<'idle' | 'loading' | 'loaded' | 'unavailable'>('idle');
 
-  // Hydrate from localStorage
+  // Hydrate from localStorage (purge legacy seeded v1 storage)
   useEffect(() => {
     try {
+      window.localStorage.removeItem(LEGACY_STORAGE_KEY);
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<PactState>;
+        const empty = createEmptyPactState();
         if (parsed && parsed.settings && Array.isArray(parsed.transactions)) {
           setState({
-            settings: { ...INITIAL_PACT_STATE.settings, ...parsed.settings },
+            settings: { ...empty.settings, ...parsed.settings },
             transactions: parsed.transactions,
-            resetPlan: parsed.resetPlan ?? INITIAL_PACT_STATE.resetPlan,
-            debts: Array.isArray(parsed.debts) ? parsed.debts : INITIAL_PACT_STATE.debts,
-            visionItems: Array.isArray(parsed.visionItems)
-              ? parsed.visionItems
-              : INITIAL_PACT_STATE.visionItems,
-            pacts: Array.isArray(parsed.pacts) ? parsed.pacts : INITIAL_PACT_STATE.pacts,
+            resetPlan: parsed.resetPlan ?? empty.resetPlan,
+            debts: Array.isArray(parsed.debts) ? parsed.debts : [],
+            visionItems: Array.isArray(parsed.visionItems) ? parsed.visionItems : [],
+            pacts: Array.isArray(parsed.pacts) ? parsed.pacts : [],
           });
         }
       }
     } catch {
-      // Ignore malformed localStorage payload and keep default seed
+      // Ignore malformed storage payload and keep clean state
     } finally {
       setHydrated(true);
     }
@@ -152,10 +156,15 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
       const { data, error } = await supabase.auth.signUp({ email, password });
       if (error) return error.message;
       if (data.user) {
-        const cleanUsername = username.trim().toLowerCase().replace(/[^a-z0-9_]/g, '') || `user_${data.user.id.slice(0, 6)}`;
+        const cleanUsername =
+          username.trim().toLowerCase().replace(/[^a-z0-9_]/g, '') ||
+          `user_${data.user.id.slice(0, 6)}`;
         await supabase
           .from('profiles')
-          .upsert({ id: data.user.id, username: cleanUsername, full_name: username.trim() }, { onConflict: 'id' });
+          .upsert(
+            { id: data.user.id, username: cleanUsername, full_name: username.trim() },
+            { onConflict: 'id' }
+          );
       }
       return null;
     },
@@ -192,6 +201,16 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
     }));
   }, []);
 
+  const addResetBucket = useCallback((bucket: Omit<ResetBucket, 'id'>) => {
+    setState((prev) => ({
+      ...prev,
+      resetPlan: {
+        ...prev.resetPlan,
+        buckets: [...prev.resetPlan.buckets, { ...bucket, id: makeId('b') }],
+      },
+    }));
+  }, []);
+
   const updateBucketBudget = useCallback((bucketId: string, budgetAmount: number) => {
     setState((prev) => ({
       ...prev,
@@ -200,6 +219,16 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
         buckets: prev.resetPlan.buckets.map((b: ResetBucket) =>
           b.id === bucketId ? { ...b, budgetAmount: Math.max(0, budgetAmount) } : b
         ),
+      },
+    }));
+  }, []);
+
+  const deleteResetBucket = useCallback((bucketId: string) => {
+    setState((prev) => ({
+      ...prev,
+      resetPlan: {
+        ...prev.resetPlan,
+        buckets: prev.resetPlan.buckets.filter((b) => b.id !== bucketId),
       },
     }));
   }, []);
@@ -335,6 +364,13 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
     }));
   }, []);
 
+  const deleteDisciplinePact = useCallback((pactId: string) => {
+    setState((prev) => ({
+      ...prev,
+      pacts: prev.pacts.filter((p) => p.id !== pactId),
+    }));
+  }, []);
+
   const updateSettings = useCallback((patch: Partial<PactSettings>) => {
     setState((prev) => ({
       ...prev,
@@ -371,7 +407,7 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
         category: 'Synced from Synk',
         targetAmount: Number(item.target_amount) || 0,
         savedAmount: Number(item.current_amount) || 0,
-        targetHorizon: '2027',
+        targetHorizon: String(new Date().getFullYear() + 1),
         status: item.is_purchased ? 'achieved' : 'funding',
         rationale: 'Imported via optional Synk account bridge.',
         moodTone: 'stone',
@@ -384,10 +420,11 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
-  const resetDemoData = useCallback(() => {
-    setState(INITIAL_PACT_STATE);
+  const clearLocalData = useCallback(() => {
+    setState(createEmptyPactState());
     try {
       window.localStorage.removeItem(STORAGE_KEY);
+      window.localStorage.removeItem(LEGACY_STORAGE_KEY);
     } catch {
       // ignore
     }
@@ -408,7 +445,9 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
       addTransaction,
       deleteTransaction,
       updateResetIncome,
+      addResetBucket,
       updateBucketBudget,
+      deleteResetBucket,
       toggleResetLock,
       executeResetPlan,
       addDebt,
@@ -421,10 +460,11 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
       addDisciplinePact,
       checkInPact,
       togglePactStatus,
+      deleteDisciplinePact,
       updateSettings,
       loadSynkWishlistBridge,
       importSynkItemToVision,
-      resetDemoData,
+      clearLocalData,
     }),
     [
       state,
@@ -439,7 +479,9 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
       addTransaction,
       deleteTransaction,
       updateResetIncome,
+      addResetBucket,
       updateBucketBudget,
+      deleteResetBucket,
       toggleResetLock,
       executeResetPlan,
       addDebt,
@@ -452,10 +494,11 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
       addDisciplinePact,
       checkInPact,
       togglePactStatus,
+      deleteDisciplinePact,
       updateSettings,
       loadSynkWishlistBridge,
       importSynkItemToVision,
-      resetDemoData,
+      clearLocalData,
     ]
   );
 

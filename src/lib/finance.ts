@@ -64,7 +64,8 @@ export function computeCashSummary(
 
   const cashInHand = Math.max(0, Number((totalInflows - totalOutflows).toFixed(2)));
   const hasDailyFeeDebt = debts.some((d) => d.status === 'active' && d.hasDailyFee && d.principal - d.paidAmount > 0);
-  const isSurvivalMode = cashInHand <= settings.survivalThreshold || hasDailyFeeDebt;
+  const hasActivity = totalInflows > 0 || totalOutflows > 0 || debts.length > 0;
+  const isSurvivalMode = hasActivity && (cashInHand <= settings.survivalThreshold || hasDailyFeeDebt);
 
   const days = Math.max(1, settings.daysLeftInCycle);
   const dailySafeSpend = Number((cashInHand / days).toFixed(2));

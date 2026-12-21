@@ -175,7 +175,15 @@ export function DebtView() {
 
       {/* Prioritized Debt Cards */}
       <div className="space-y-3">
-        {summary.prioritizedDebts.map((debt) => {
+        {summary.prioritizedDebts.length === 0 ? (
+          <div className="pact-card p-10 text-center space-y-2">
+            <p className="text-sm font-medium text-[#141311]">No active debts tracked.</p>
+            <p className="text-xs text-[#8A857B]">
+              Add a creditor or overdraft facility if you need a structured wipeout plan.
+            </p>
+          </div>
+        ) : (
+          summary.prioritizedDebts.map((debt) => {
           const remaining = Math.max(0, Number((debt.principal - debt.paidAmount).toFixed(2)));
           const pct = debt.principal > 0 ? Math.min(100, Math.round((debt.paidAmount / debt.principal) * 100)) : 100;
           const isCleared = debt.status === 'cleared' || remaining <= 0;
@@ -295,7 +303,8 @@ export function DebtView() {
               </div>
             </div>
           );
-        })}
+        })
+        )}
       </div>
     </div>
   );

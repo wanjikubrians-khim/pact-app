@@ -18,7 +18,7 @@ export function AccountModal({ open, onClose }: AccountModalProps) {
     signUpWithPassword,
     signOut,
     updateSettings,
-    resetDemoData,
+    clearLocalData,
   } = usePact();
 
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
@@ -279,24 +279,24 @@ export function AccountModal({ open, onClose }: AccountModalProps) {
             </div>
           </section>
 
-          {/* Reset Local Seed */}
+          {/* Clear Local Storage */}
           <section className="pt-4 border-t border-[#E5E1D8] flex items-center justify-between">
             <div>
-              <p className="text-xs font-semibold text-[#141311]">Restore Baseline Data</p>
+              <p className="text-xs font-semibold text-[#141311]">Clear Local Data</p>
               <p className="text-[11px] text-[#8A857B]">
-                Resets local changes back to the December 2026 / January 2027 baseline.
+                Wipes all locally stored entries and resets this device to an empty workspace.
               </p>
             </div>
             <button
               type="button"
               onClick={() => {
-                resetDemoData();
+                clearLocalData();
                 onClose();
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E5E1D8] text-xs font-medium text-[#5E5A52] hover:text-[#141311] hover:bg-[#F1EFEA]"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E5E1D8] text-xs font-medium text-[#5E5A52] hover:text-[#991B1B] hover:bg-[#FCECEC]"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              Restore
+              Clear All
             </button>
           </section>
 

@@ -293,8 +293,16 @@ export function VisionView() {
       </div>
 
       {/* Editorial Vision Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {visibleItems.map((item) => {
+      {visibleItems.length === 0 ? (
+        <div className="pact-card p-10 text-center space-y-2">
+          <p className="text-sm font-medium text-[#141311]">Your vision board is empty.</p>
+          <p className="text-xs text-[#8A857B]">
+            Add your first capital milestone or tiered upgrade to start tracking progress.
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {visibleItems.map((item) => {
           const pct =
             item.targetAmount > 0
               ? Math.min(
@@ -418,7 +426,8 @@ export function VisionView() {
             </article>
           );
         })}
-      </div>
+        </div>
+      )}
     </div>
   );
 }
