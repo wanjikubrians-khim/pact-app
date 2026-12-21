@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDownLeft,
   ArrowLeftRight,
@@ -25,9 +25,10 @@ import type { TransactionClassification } from '@/lib/types';
 
 interface LedgerViewProps {
   onOpenQuickLog: () => void;
+  initialWalletFilter?: string;
 }
 
-export function LedgerView({ onOpenQuickLog }: LedgerViewProps) {
+export function LedgerView({ onOpenQuickLog, initialWalletFilter = 'all' }: LedgerViewProps) {
   const {
     state,
     deleteTransaction,
@@ -41,8 +42,12 @@ export function LedgerView({ onOpenQuickLog }: LedgerViewProps) {
 
   const [tab, setTab] = useState<'transactions' | 'bills'>('transactions');
   const [kindFilter, setKindFilter] = useState<'all' | 'inflow' | 'outflow' | 'transfer'>('all');
-  const [walletFilter, setWalletFilter] = useState<string>('all');
+  const [walletFilter, setWalletFilter] = useState<string>(initialWalletFilter);
   const [query, setQuery] = useState('');
+
+  useEffect(() => {
+    setWalletFilter(initialWalletFilter);
+  }, [initialWalletFilter]);
   const [showAddBill, setShowAddBill] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 

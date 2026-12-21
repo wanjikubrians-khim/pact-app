@@ -44,6 +44,7 @@ const NAV_ITEMS: { id: NavTab; label: string; icon: React.ComponentType<{ classN
 export function PactShell() {
   const { state, user, cloudSyncStatus, shiftActiveCycle, updateSettings } = usePact();
   const [activeTab, setActiveTab] = useState<NavTab>('pulse');
+  const [ledgerWalletFilter, setLedgerWalletFilter] = useState<string>('all');
   const [quickLogOpen, setQuickLogOpen] = useState(false);
   const [quickLogKind, setQuickLogKind] = useState<TransactionKind>('outflow');
   const [quickLogWalletId, setQuickLogWalletId] = useState<string | undefined>(undefined);
@@ -232,11 +233,23 @@ export function PactShell() {
         <div key={activeTab} className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-2 pb-6 lg:py-6 animate-pact-in">
           {activeTab === 'pulse' && (
             <PulseView
-              onNavigate={setActiveTab}
+              onNavigate={(tab) => {
+                if (tab === 'ledger') setLedgerWalletFilter('all');
+                setActiveTab(tab);
+              }}
+              onOpenWalletLedger={(walletId) => {
+                setLedgerWalletFilter(walletId);
+                setActiveTab('ledger');
+              }}
               onOpenQuickLog={(kind, walletId) => openQuickLog(kind, walletId)}
             />
           )}
-          {activeTab === 'ledger' && <LedgerView onOpenQuickLog={() => openQuickLog('outflow')} />}
+          {activeTab === 'ledger' && (
+            <LedgerView
+              initialWalletFilter={ledgerWalletFilter}
+              onOpenQuickLog={() => openQuickLog('outflow')}
+            />
+          )}
           {activeTab === 'reset' && <ResetView />}
           {activeTab === 'debt' && <DebtView />}
           {activeTab === 'vision' && <VisionView />}
