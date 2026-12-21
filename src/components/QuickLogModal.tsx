@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { ArrowLeftRight, X } from 'lucide-react';
+import { ArrowLeftRight, Check, ChevronDown, ChevronRight, X } from 'lucide-react';
 import {
   computeWalletBalances,
   formatCurrency,
@@ -58,10 +58,13 @@ export function QuickLogModal({
   const [status, setStatus] = useState<TransactionStatus>('paid');
   const [occurredOn, setOccurredOn] = useState(() => new Date().toISOString().slice(0, 10));
   const [notes, setNotes] = useState('');
+  const [openPicker, setOpenPicker] = useState<'from' | 'to' | null>(null);
+  const [expandedGroup, setExpandedGroup] = useState<string>('wallets');
 
   useEffect(() => {
     if (!open) return;
     setKind(initialKind);
+    setOpenPicker(null);
     const nextFrom = initialWalletId ?? state.wallets[0]?.id ?? 'w-mpesa';
     const parentMpesa = state.wallets.find((w) => w.id === nextFrom && w.type === 'mpesa');
     const firstMpesaSub = parentMpesa?.subAccounts?.find((s) => s.kind !== 'loan');
@@ -79,36 +82,40 @@ export function QuickLogModal({
   const fromBalance = walletBalances.endpointBalances[walletId] ?? 0;
   const toBalance = walletBalances.endpointBalances[toWalletId] ?? 0;
 
-  const renderTransferOptions = () => (
-    <>
-      <optgroup label="Wallets">
-        {state.wallets.map((w) => (
-          <option key={w.id} value={w.id}>
-            {w.subAccounts && w.subAccounts.length > 0 ? `${w.name} (Main)` : w.name}
-          </option>
-        ))}
-      </optgroup>
-      {state.wallets
-        .filter((w) => (w.subAccounts ?? []).some((s) => s.kind !== 'loan'))
-        .map((w) => (
-          <optgroup
-            key={`grp-${w.id}`}
-            label={w.type === 'bank' ? `${w.name} Accounts` : `${w.name} Services`}
-          >
-            {(w.subAccounts ?? [])
-              .filter((s) => s.kind !== 'loan')
-              .map((s) => {
-                const ep = makeSubEndpointId(w.id, s.id);
-                return (
-                  <option key={ep} value={ep}>
-                    {s.name}
-                  </option>
-                );
-              })}
-          </optgroup>
-        ))}
-    </>
-  );
+  const pickerGroups = [
+    {
+      id: 'wallets',
+      label: 'Wallets',
+      options: state.wallets.map((w) => ({
+        id: w.id,
+        name: w.subAccounts && w.subAccounts.length > 0 ? `${w.name} (Main)` : w.name,
+        balance: walletBalances.endpointBalances[w.id] ?? 0,
+      })),
+    },
+    ...state.wallets
+      .filter((w) => (w.subAccounts ?? []).some((s) => s.kind !== 'loan'))
+      .map((w) => ({
+        id: `grp-${w.id}`,
+        label: w.type === 'bank' ? `${w.name} Accounts` : `${w.name} Services`,
+        options: (w.subAccounts ?? [])
+          .filter((s) => s.kind !== 'loan')
+          .map((s) => {
+            const ep = makeSubEndpointId(w.id, s.id);
+            return {
+              id: ep,
+              name: s.name,
+              balance: walletBalances.endpointBalances[ep] ?? 0,
+            };
+          }),
+      })),
+  ];
+
+  const activePickerValue = openPicker === 'from' ? walletId : toWalletId;
+  const handleSelectEndpoint = (epId: string) => {
+    if (openPicker === 'from') setWalletId(epId);
+    if (openPicker === 'to') setToWalletId(epId);
+    setOpenPicker(null);
+  };
 
   const classOptions = kind === 'outflow' ? OUTFLOW_CLASSES : INFLOW_CLASSES;
 
@@ -255,46 +262,111 @@ export function QuickLogModal({
           {kind === 'transfer' ? (
             <div className="space-y-3">
               <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-                <div className="space-y-1">
-                  <select
-                    value={walletId}
-                    onChange={(e) => setWalletId(e.target.value)}
-                    className="w-full px-3 py-2.5 text-sm font-semibold bg-slate-50 rounded-xl text-slate-900 focus:outline-none"
-                    aria-label="From wallet"
-                  >
-                    {renderTransferOptions()}
-                  </select>
-                  <p className="text-[11px] font-mono-num text-slate-400 px-1">
+                <button
+                  type="button"
+                  onClick={() => setOpenPicker((p) => (p === 'from' ? null : 'from'))}
+                  className={`text-left px-3 py-2 rounded-xl border transition-colors ${
+                    openPicker === 'from'
+                      ? 'bg-white border-slate-900'
+                      : 'bg-slate-50 border-transparent'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-xs font-semibold text-slate-900 truncate">
+                      {resolveEndpointName(state.wallets, walletId)}
+                    </span>
+                    <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  </div>
+                  <p className="text-[11px] font-mono-num text-slate-400 mt-0.5">
                     {formatCurrency(fromBalance, state.settings.currency, true)}
                   </p>
-                </div>
+                </button>
 
                 <button
                   type="button"
                   onClick={() => {
                     setWalletId(toWalletId);
                     setToWalletId(walletId);
+                    setOpenPicker(null);
                   }}
-                  className="h-9 w-9 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 self-start mt-1 active:scale-95 transition-transform"
-                  aria-label="Swap source and destination wallets"
+                  className="h-9 w-9 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 active:scale-95 transition-transform"
+                  aria-label="Swap source and destination accounts"
                 >
                   <ArrowLeftRight className="w-4 h-4" />
                 </button>
 
-                <div className="space-y-1">
-                  <select
-                    value={toWalletId}
-                    onChange={(e) => setToWalletId(e.target.value)}
-                    className="w-full px-3 py-2.5 text-sm font-semibold bg-slate-50 rounded-xl text-slate-900 focus:outline-none"
-                    aria-label="To wallet"
-                  >
-                    {renderTransferOptions()}
-                  </select>
-                  <p className="text-[11px] font-mono-num text-slate-400 px-1">
+                <button
+                  type="button"
+                  onClick={() => setOpenPicker((p) => (p === 'to' ? null : 'to'))}
+                  className={`text-left px-3 py-2 rounded-xl border transition-colors ${
+                    openPicker === 'to'
+                      ? 'bg-white border-slate-900'
+                      : 'bg-slate-50 border-transparent'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-xs font-semibold text-slate-900 truncate">
+                      {resolveEndpointName(state.wallets, toWalletId)}
+                    </span>
+                    <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  </div>
+                  <p className="text-[11px] font-mono-num text-slate-400 mt-0.5">
                     {formatCurrency(toBalance, state.settings.currency, true)}
                   </p>
-                </div>
+                </button>
               </div>
+
+              {/* Compact Collapsible Category Dropdown */}
+              {openPicker && (
+                <div className="rounded-2xl bg-slate-50 border border-slate-200/80 divide-y divide-slate-200/70 max-h-56 overflow-y-auto">
+                  {pickerGroups.map((group) => {
+                    const isExpanded = expandedGroup === group.id;
+                    return (
+                      <div key={group.id}>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedGroup((prev) => (prev === group.id ? '' : group.id))
+                          }
+                          className="w-full px-3.5 py-2 flex items-center justify-between text-xs font-semibold text-slate-600 hover:bg-slate-100/80"
+                        >
+                          <span>{group.label}</span>
+                          <ChevronRight
+                            className={`w-3.5 h-3.5 text-slate-400 transition-transform ${
+                              isExpanded ? 'rotate-90' : ''
+                            }`}
+                          />
+                        </button>
+                        {isExpanded && (
+                          <div className="bg-white divide-y divide-slate-100">
+                            {group.options.map((opt) => {
+                              const selected = activePickerValue === opt.id;
+                              return (
+                                <button
+                                  key={opt.id}
+                                  type="button"
+                                  onClick={() => handleSelectEndpoint(opt.id)}
+                                  className="w-full px-3.5 py-2 flex items-center justify-between text-left hover:bg-slate-50"
+                                >
+                                  <span className="text-xs font-medium text-slate-900">
+                                    {opt.name}
+                                  </span>
+                                  <div className="flex items-center gap-2">
+                                    <span className="text-[11px] font-mono-num text-slate-400">
+                                      {formatCurrency(opt.balance, state.settings.currency, true)}
+                                    </span>
+                                    {selected && <Check className="w-3.5 h-3.5 text-emerald-600" />}
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
               <div className="grid grid-cols-2 gap-2">
                 <input
                   type="number"
