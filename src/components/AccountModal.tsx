@@ -1,23 +1,27 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Calendar,
   ChevronLeft,
   ChevronRight,
   Cloud,
   Coins,
+  Copy,
   Download,
   EyeOff,
   Link2,
   LogIn,
   LogOut,
+  MessageSquareText,
+  RefreshCw,
   ShieldAlert,
   Trash2,
   User,
   UserX,
 } from 'lucide-react';
 import { exportTransactionsToCsv, formatCurrency } from '@/lib/finance';
+import { supabase } from '@/lib/supabase/client';
 import { usePact } from '@/lib/store';
 import { useFeedback } from '@/components/ui/FeedbackProvider';
 import { AuthScreen } from './AuthScreen';
@@ -27,7 +31,7 @@ interface AccountModalProps {
   onClose: () => void;
 }
 
-type ExpandedRow = 'currency' | 'threshold' | 'days' | null;
+type ExpandedRow = 'currency' | 'threshold' | 'days' | 'mpesa' | null;
 
 export function AccountModal({ open, onClose }: AccountModalProps) {
   const {
@@ -44,8 +48,50 @@ export function AccountModal({ open, onClose }: AccountModalProps) {
   const [authOpen, setAuthOpen] = useState(false);
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
   const [expanded, setExpanded] = useState<ExpandedRow>(null);
+  const [webhookToken, setWebhookToken] = useState<string | null>(null);
+  const [loadingToken, setLoadingToken] = useState(false);
+
+  useEffect(() => {
+    if (!open || !supabase || !user) return;
+    supabase
+      .from('pact_webhook_tokens')
+      .select('token')
+      .eq('user_id', user.id)
+      .maybeSingle()
+      .then(({ data }) => {
+        setWebhookToken((data?.token as string | undefined) ?? null);
+      });
+  }, [open, user]);
 
   if (!open) return null;
+
+  const handleGenerateToken = async () => {
+    if (!supabase || !user) {
+      toast({ title: 'Sign in required', description: 'Sign in to enable auto M-Pesa SMS.', tone: 'warning' });
+      return;
+    }
+    setLoadingToken(true);
+    const bytes = new Uint8Array(18);
+    crypto.getRandomValues(bytes);
+    const nextToken = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    const { error } = await supabase
+      .from('pact_webhook_tokens')
+      .upsert({ user_id: user.id, token: nextToken }, { onConflict: 'user_id' });
+    setLoadingToken(false);
+    if (error) {
+      toast({ title: 'Could not generate webhook', description: error.message, tone: 'error' });
+      return;
+    }
+    setWebhookToken(nextToken);
+    toast({ title: 'Personal M-Pesa webhook ready', tone: 'success' });
+  };
+
+  const handleCopyWebhook = async () => {
+    if (!webhookToken || typeof window === 'undefined') return;
+    const url = `${window.location.origin}/api/mpesa/sms?token=${webhookToken}`;
+    await navigator.clipboard.writeText(url);
+    toast({ title: 'Webhook URL copied', description: 'Paste into Apple Shortcuts or SMS Forwarder.', tone: 'success' });
+  };
 
   const openAuth = (mode: 'signin' | 'signup') => {
     setAuthMode(mode);
@@ -424,6 +470,87 @@ export function AccountModal({ open, onClose }: AccountModalProps) {
                       }`}
                     />
                   </button>
+                </div>
+
+                {/* Auto M-Pesa SMS Automation */}
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => setExpanded((v) => (v === 'mpesa' ? null : 'mpesa'))}
+                    className="w-full px-4 py-3.5 flex items-center justify-between hover:bg-slate-50 transition-colors"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="h-9 w-9 rounded-xl bg-emerald-50 flex items-center justify-center text-emerald-700">
+                        <MessageSquareText className="w-4 h-4" />
+                      </div>
+                      <span className="text-sm font-medium text-slate-900">Auto M-Pesa SMS</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-xs font-medium text-slate-400">
+                        {webhookToken ? 'Active' : 'Setup'}
+                      </span>
+                      <ChevronRight
+                        className={`w-4 h-4 text-slate-300 transition-transform ${
+                          expanded === 'mpesa' ? 'rotate-90' : ''
+                        }`}
+                      />
+                    </div>
+                  </button>
+
+                  {expanded === 'mpesa' && (
+                    <div className="px-4 pb-4 pt-2 bg-slate-50/70 space-y-3 text-xs text-slate-600">
+                      <p className="leading-relaxed">
+                        Forward Safaricom M-Pesa SMS messages automatically via{' '}
+                        <strong className="text-slate-800">iPhone Shortcuts</strong> or{' '}
+                        <strong className="text-slate-800">Android SMS Forwarder</strong>.
+                      </p>
+
+                      {!user ? (
+                        <button
+                          type="button"
+                          onClick={() => openAuth('signin')}
+                          className="w-full py-2.5 rounded-xl bg-slate-900 text-white text-xs font-semibold"
+                        >
+                          Sign in to generate your personal webhook
+                        </button>
+                      ) : webhookToken ? (
+                        <div className="space-y-2">
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={handleCopyWebhook}
+                              className="flex-1 py-2.5 px-3 rounded-xl bg-slate-900 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+                            >
+                              <Copy className="w-3.5 h-3.5" />
+                              Copy Personal Webhook URL
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleGenerateToken}
+                              disabled={loadingToken}
+                              className="p-2.5 rounded-xl bg-white border border-slate-200 text-slate-600"
+                              title="Rotate webhook token"
+                            >
+                              <RefreshCw className={`w-3.5 h-3.5 ${loadingToken ? 'animate-spin' : ''}`} />
+                            </button>
+                          </div>
+                          <p className="text-[11px] text-slate-400 leading-relaxed">
+                            iPhone Shortcuts: Automation → Message from MPESA → Get Contents of URL
+                            (POST, Request Body: File/Text = Shortcut Input).
+                          </p>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={handleGenerateToken}
+                          disabled={loadingToken}
+                          className="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold"
+                        >
+                          {loadingToken ? 'Generating...' : 'Enable Auto M-Pesa Webhook'}
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             </section>

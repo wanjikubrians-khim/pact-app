@@ -489,9 +489,14 @@ export function PulseView({ onNavigate, onOpenWalletLedger, onOpenQuickLog }: Pu
         const liveWallet = editingWallet
           ? state.wallets.find((w) => w.id === editingWallet.id) ?? editingWallet
           : null;
-        const liveBalance = liveWallet
-          ? walletSummary.items.find((i) => i.wallet.id === liveWallet.id)?.balance ?? 0
-          : 0;
+        const walletMetrics = liveWallet
+          ? walletSummary.items.find((i) => i.wallet.id === liveWallet.id)
+          : undefined;
+        const liveBalance = walletMetrics?.balance ?? 0;
+        const liveLiquid = walletMetrics?.liquidBalance ?? 0;
+        const liveSubSavings = walletMetrics?.subSavingsTotal ?? 0;
+        const supportsSubAccounts =
+          liveWallet?.type === 'mpesa' || liveWallet?.type === 'bank';
         const walletTx = liveWallet
           ? state.transactions
               .filter((tx) => {
@@ -571,9 +576,18 @@ export function PulseView({ onNavigate, onOpenWalletLedger, onOpenQuickLog }: Pu
           setSmsOpen(false);
         };
 
+        const handleDeleteSubAccount = (subId: string) => {
+          if (!liveWallet) return;
+          updateWallet(liveWallet.id, {
+            subAccounts: (liveWallet.subAccounts ?? []).filter((s) => s.id !== subId),
+          });
+          setEditingSubId(null);
+          toast({ title: 'Removed', tone: 'info' });
+        };
+
         return (
           <div
-            className="fixed inset-0 z-50 flex items-start sm:items-center justify-center bg-slate-950/50 backdrop-blur-[3px] pt-12 px-3 pb-4 sm:p-4 overflow-y-auto"
+            className="fixed inset-0 z-[60] flex items-start sm:items-center justify-center bg-slate-950/50 backdrop-blur-[3px] pt-12 px-3 pb-4 sm:p-4 overflow-y-auto"
             role="dialog"
             aria-modal="true"
             aria-label={liveWallet ? liveWallet.name : 'Add Wallet'}
@@ -627,13 +641,26 @@ export function PulseView({ onNavigate, onOpenWalletLedger, onOpenQuickLog }: Pu
                   <>
                     {/* Balance Hero */}
                     <div className="pact-metal p-5 text-white">
-                      <p className="text-xs text-slate-400">Current balance</p>
+                      <p className="text-xs text-slate-400">
+                        {liveSubSavings > 0 ? `Total in ${liveWallet.name}` : 'Current balance'}
+                      </p>
                       <p className="font-mono-num text-3xl font-bold tracking-tight text-white mt-1">
                         {mask(liveBalance)}
                       </p>
-                      <p className="text-[11px] text-slate-400 mt-2">
-                        Opening balance: <span className="font-mono-num">{mask(liveWallet.openingBalance)}</span>
-                      </p>
+                      {liveSubSavings > 0 ? (
+                        <p className="text-[11px] text-slate-300 mt-2">
+                          Main: <span className="font-mono-num">{mask(liveLiquid, true)}</span> ·{' '}
+                          {liveWallet.type === 'bank' ? 'Accounts' : 'Savings'}:{' '}
+                          <span className="font-mono-num text-emerald-400">
+                            {mask(liveSubSavings, true)}
+                          </span>
+                        </p>
+                      ) : (
+                        <p className="text-[11px] text-slate-400 mt-2">
+                          Opening balance:{' '}
+                          <span className="font-mono-num">{mask(liveWallet.openingBalance)}</span>
+                        </p>
+                      )}
                     </div>
 
                     {/* 3 Direct Actions for This Wallet */}
@@ -681,20 +708,24 @@ export function PulseView({ onNavigate, onOpenWalletLedger, onOpenQuickLog }: Pu
                       </button>
                     </div>
 
-                    {/* M-Pesa Ecosystem Sub-Accounts (M-Shwari, Ziidi, KCB, Fuliza + Add) */}
-                    {liveWallet.type === 'mpesa' && (
+                    {/* Ecosystem Sub-Accounts (M-Pesa Services or Bank Accounts) */}
+                    {supportsSubAccounts && (
                       <div className="space-y-2">
                         <div className="flex items-center justify-between px-1">
-                          <p className="text-xs font-semibold text-slate-500">M-Pesa Services</p>
+                          <p className="text-xs font-semibold text-slate-500">
+                            {liveWallet.type === 'bank' ? 'Bank Accounts' : 'M-Pesa Services'}
+                          </p>
                           <div className="flex items-center gap-3">
-                            <button
-                              type="button"
-                              onClick={() => setSmsOpen((v) => !v)}
-                              className="text-xs font-semibold text-slate-600 inline-flex items-center gap-1"
-                            >
-                              <MessageSquareText className="w-3.5 h-3.5" />
-                              Paste SMS
-                            </button>
+                            {liveWallet.type === 'mpesa' && (
+                              <button
+                                type="button"
+                                onClick={() => setSmsOpen((v) => !v)}
+                                className="text-xs font-semibold text-slate-600 inline-flex items-center gap-1"
+                              >
+                                <MessageSquareText className="w-3.5 h-3.5" />
+                                Paste SMS
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => setAddingSub((v) => !v)}
@@ -706,7 +737,7 @@ export function PulseView({ onNavigate, onOpenWalletLedger, onOpenQuickLog }: Pu
                           </div>
                         </div>
 
-                        {smsOpen && (
+                        {smsOpen && liveWallet.type === 'mpesa' && (
                           <div className="bg-white rounded-[20px] border border-slate-200/70 p-3.5 space-y-2.5">
                             <textarea
                               rows={3}
@@ -737,30 +768,47 @@ export function PulseView({ onNavigate, onOpenWalletLedger, onOpenQuickLog }: Pu
                         {addingSub && (
                           <form
                             onSubmit={handleAddSubAccount}
-                            className="bg-white rounded-[20px] border border-slate-200/70 p-3.5 flex items-center gap-2"
+                            className="bg-white rounded-[20px] border border-slate-200/70 p-3.5 space-y-2.5"
                           >
                             <input
                               type="text"
                               required
-                              placeholder="e.g. Pochi, Hustler Fund, Mali"
+                              placeholder={
+                                liveWallet.type === 'bank'
+                                  ? 'Bank name (e.g. Co-op, NCBA, Absa)'
+                                  : 'Service name (e.g. Pochi, Hustler Fund)'
+                              }
                               value={newSubName}
                               onChange={(e) => setNewSubName(e.target.value)}
-                              className="flex-1 px-3 py-2 text-xs bg-slate-50 rounded-xl focus:outline-none"
+                              className="w-full px-3 py-2.5 text-xs bg-slate-50 rounded-xl focus:outline-none"
                             />
-                            <select
-                              value={newSubKind}
-                              onChange={(e) => setNewSubKind(e.target.value as 'savings' | 'loan')}
-                              className="px-2.5 py-2 text-xs bg-slate-50 rounded-xl"
-                            >
-                              <option value="savings">Savings</option>
-                              <option value="loan">Loan</option>
-                            </select>
-                            <button
-                              type="submit"
-                              className="px-3 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold"
-                            >
-                              Add
-                            </button>
+                            <div className="flex items-center gap-2">
+                              <select
+                                value={newSubKind}
+                                onChange={(e) =>
+                                  setNewSubKind(e.target.value as 'savings' | 'loan')
+                                }
+                                className="flex-1 px-3 py-2 text-xs bg-slate-50 rounded-xl"
+                              >
+                                <option value="savings">
+                                  {liveWallet.type === 'bank' ? 'Account' : 'Savings'}
+                                </option>
+                                <option value="loan">Loan</option>
+                              </select>
+                              <button
+                                type="button"
+                                onClick={() => setAddingSub(false)}
+                                className="px-3 py-2 text-xs font-medium text-slate-500"
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="submit"
+                                className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold"
+                              >
+                                Add
+                              </button>
+                            </div>
                           </form>
                         )}
 
@@ -781,32 +829,45 @@ export function PulseView({ onNavigate, onOpenWalletLedger, onOpenQuickLog }: Pu
                                     {sub.name}
                                   </span>
                                   <span
-                                    className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${
+                                    className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full shrink-0 ${
                                       sub.kind === 'loan'
                                         ? 'bg-rose-50 text-rose-600'
                                         : 'bg-emerald-50 text-emerald-700'
                                     }`}
                                   >
-                                    {sub.kind === 'loan' ? 'Loan' : 'Save'}
+                                    {sub.kind === 'loan'
+                                      ? 'Loan'
+                                      : liveWallet.type === 'bank'
+                                        ? 'Bank'
+                                        : 'Save'}
                                   </span>
                                 </div>
 
                                 {isEditing ? (
-                                  <div className="mt-2 flex items-center gap-1">
+                                  <div className="mt-2 space-y-1.5">
                                     <input
                                       type="number"
                                       min="0"
                                       value={subBalanceInput}
                                       onChange={(e) => setSubBalanceInput(e.target.value)}
-                                      className="w-full px-2 py-1 text-xs font-mono-num bg-slate-50 border border-slate-200 rounded-lg"
+                                      className="w-full px-2.5 py-1.5 text-xs font-mono-num bg-slate-50 border border-slate-200 rounded-lg"
                                     />
-                                    <button
-                                      type="button"
-                                      onClick={() => handleSaveSubBalance(sub)}
-                                      className="px-2 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-semibold"
-                                    >
-                                      OK
-                                    </button>
+                                    <div className="flex items-center justify-between gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={() => handleDeleteSubAccount(sub.id)}
+                                        className="text-[11px] font-medium text-rose-500 px-1"
+                                      >
+                                        Remove
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleSaveSubBalance(sub)}
+                                        className="px-3 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-semibold"
+                                      >
+                                        Save
+                                      </button>
+                                    </div>
                                   </div>
                                 ) : (
                                   <button

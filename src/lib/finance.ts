@@ -108,7 +108,9 @@ export function computeCashSummary(
 
 export interface WalletBalance {
   wallet: Wallet;
-  balance: number;
+  liquidBalance: number;
+  subSavingsTotal: number;
+  balance: number; // total = liquidBalance + subSavingsTotal (loans excluded from assets)
 }
 
 export function computeWalletBalances(
@@ -140,10 +142,22 @@ export function computeWalletBalances(
     }
   }
 
-  const items = wallets.map((wallet) => ({
-    wallet,
-    balance: Number((balances.get(wallet.id) ?? 0).toFixed(2)),
-  }));
+  const items = wallets.map((wallet) => {
+    const liquidBalance = Number((balances.get(wallet.id) ?? 0).toFixed(2));
+    const subSavingsTotal = Number(
+      (wallet.subAccounts ?? [])
+        .filter((s) => s.kind !== 'loan')
+        .reduce((sum, s) => sum + s.balance, 0)
+        .toFixed(2)
+    );
+    const balance = Number((liquidBalance + subSavingsTotal).toFixed(2));
+    return {
+      wallet,
+      liquidBalance,
+      subSavingsTotal,
+      balance,
+    };
+  });
   const totalBalance = Number(items.reduce((sum, i) => sum + i.balance, 0).toFixed(2));
   return { items, totalBalance };
 }

@@ -311,4 +311,28 @@ describe('Pact financial engine', () => {
     expect(received?.amount).toBe(10000);
     expect(received?.title).toBe('From NICK OCHIENG');
   });
+
+  it('rolls M-Shwari and Ziidi savings into M-Pesa total while excluding Fuliza loan from assets', () => {
+    const empty = createEmptyPactState();
+    const wallets = empty.wallets.map((w) =>
+      w.id === 'w-mpesa'
+        ? {
+            ...w,
+            openingBalance: 10000,
+            subAccounts: [
+              { id: 's1', name: 'M-Shwari', kind: 'savings' as const, balance: 30000 },
+              { id: 's2', name: 'Ziidi MMF', kind: 'savings' as const, balance: 40000 },
+              { id: 's3', name: 'Fuliza', kind: 'loan' as const, balance: 600 },
+            ],
+          }
+        : w
+    );
+
+    const summary = computeWalletBalances(wallets, []);
+    const mpesa = summary.items.find((i) => i.wallet.id === 'w-mpesa');
+    expect(mpesa?.liquidBalance).toBe(10000);
+    expect(mpesa?.subSavingsTotal).toBe(70000);
+    expect(mpesa?.balance).toBe(80000);
+    expect(summary.totalBalance).toBe(80000);
+  });
 });

@@ -4,8 +4,15 @@ export function createDefaultMpesaSubAccounts(): WalletSubAccount[] {
   return [
     { id: 'sub-mshwari', name: 'M-Shwari', kind: 'savings', balance: 0 },
     { id: 'sub-ziidi', name: 'Ziidi MMF', kind: 'savings', balance: 0 },
-    { id: 'sub-kcb', name: 'KCB M-Pesa', kind: 'savings', balance: 0 },
+    { id: 'sub-kcb-mpesa', name: 'KCB M-Pesa', kind: 'savings', balance: 0 },
     { id: 'sub-fuliza', name: 'Fuliza', kind: 'loan', balance: 0 },
+  ];
+}
+
+export function createDefaultBankSubAccounts(): WalletSubAccount[] {
+  return [
+    { id: 'sub-equity', name: 'Equity Bank', kind: 'savings', balance: 0 },
+    { id: 'sub-kcb-bank', name: 'KCB Bank', kind: 'savings', balance: 0 },
   ];
 }
 
@@ -19,7 +26,13 @@ export function createDefaultWallets(): Wallet[] {
       subAccounts: createDefaultMpesaSubAccounts(),
     },
     { id: 'w-cash', name: 'Cash', type: 'cash', openingBalance: 0 },
-    { id: 'w-bank', name: 'Bank', type: 'bank', openingBalance: 0 },
+    {
+      id: 'w-bank',
+      name: 'Bank',
+      type: 'bank',
+      openingBalance: 0,
+      subAccounts: createDefaultBankSubAccounts(),
+    },
     { id: 'w-mmf', name: 'MMF Vault', type: 'mmf', openingBalance: 0 },
   ];
 }

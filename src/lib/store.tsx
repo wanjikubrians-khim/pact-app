@@ -4,6 +4,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import type { User } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from './supabase/client';
 import {
+  createDefaultBankSubAccounts,
   createDefaultMpesaSubAccounts,
   createDefaultWallets,
   createEmptyPactState,
@@ -104,11 +105,15 @@ function normalizeState(raw: Partial<PactState> | null | undefined): PactState {
   if (!raw || typeof raw !== 'object') return empty;
   const wallets =
     Array.isArray(raw.wallets) && raw.wallets.length > 0
-      ? raw.wallets.map((w) =>
-          w.type === 'mpesa' && (!Array.isArray(w.subAccounts) || w.subAccounts.length === 0)
-            ? { ...w, subAccounts: createDefaultMpesaSubAccounts() }
-            : w
-        )
+      ? raw.wallets.map((w) => {
+          if (w.type === 'mpesa' && (!Array.isArray(w.subAccounts) || w.subAccounts.length === 0)) {
+            return { ...w, subAccounts: createDefaultMpesaSubAccounts() };
+          }
+          if (w.type === 'bank' && (!Array.isArray(w.subAccounts) || w.subAccounts.length === 0)) {
+            return { ...w, subAccounts: createDefaultBankSubAccounts() };
+          }
+          return w;
+        })
       : createDefaultWallets();
   return {
     settings: { ...empty.settings, ...(raw.settings ?? {}) },
