@@ -62,7 +62,7 @@ interface PactContextValue {
   executeResetPlan: () => void;
   // Debts
   addDebt: (debt: Omit<DebtItem, 'id'>) => void;
-  logDebtPayment: (debtId: string, amount: number) => void;
+  logDebtPayment: (debtId: string, amount: number, walletId?: string) => void;
   deleteDebt: (debtId: string) => void;
   // Vision Board
   addVisionItem: (item: Omit<VisionItem, 'id'>) => void;
@@ -453,7 +453,7 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
     }));
   }, []);
 
-  const logDebtPayment = useCallback((debtId: string, amount: number) => {
+  const logDebtPayment = useCallback((debtId: string, amount: number, walletId?: string) => {
     if (amount <= 0) return;
     setState((prev) => {
       const target = prev.debts.find((d) => d.id === debtId);
@@ -477,6 +477,7 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
         classification: 'debt_repayment',
         status: 'paid',
         occurredOn: new Date().toISOString().slice(0, 10),
+        walletId: walletId ?? prev.wallets[0]?.id,
         notes: cleared ? 'Facility cleared in full.' : 'Partial debt reduction.',
       };
 

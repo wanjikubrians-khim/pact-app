@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { ChevronRight, Plus, Trash2 } from 'lucide-react';
-import { computeDebtSummary, formatCurrency } from '@/lib/finance';
+import { computeDebtSummary, formatCurrency, resolveEndpointName } from '@/lib/finance';
 import { usePact } from '@/lib/store';
 import { useFeedback } from '@/components/ui/FeedbackProvider';
 
@@ -29,6 +29,7 @@ export function DebtView() {
   const [dueLabel, setDueLabel] = useState('Next payday');
   const [hasDailyFee, setHasDailyFee] = useState(false);
   const [payAmount, setPayAmount] = useState('');
+  const [payWalletId, setPayWalletId] = useState<string>(state.wallets[0]?.id ?? 'w-mpesa');
 
   const [coolTitle, setCoolTitle] = useState('');
   const [coolAmount, setCoolAmount] = useState('');
@@ -225,74 +226,126 @@ export function DebtView() {
                     </button>
 
                     {isOpen && (
-                      <div className="px-4 pb-4 pt-2 bg-slate-50/70 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                      <div className="px-4 pb-4 pt-3 bg-slate-50/70 border-t border-slate-100 space-y-3">
                         {!cleared ? (
-                          <div className="flex items-center gap-2 flex-1">
-                            <input
-                              type="number"
-                              min="1"
-                              max={remaining}
-                              value={payAmount}
-                              onChange={(e) => setPayAmount(e.target.value)}
-                              className="w-28 px-3 py-1.5 text-xs font-mono-num bg-white border border-slate-200 rounded-xl"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const amt = Number(payAmount);
-                                if (!Number.isFinite(amt) || amt <= 0) return;
-                                logDebtPayment(debt.id, Math.min(remaining, amt));
-                                toast({
-                                  title: 'Payment logged',
-                                  description: `${debt.creditor} · ${formatCurrency(Math.min(remaining, amt), currency)}`,
-                                  tone: 'success',
-                                });
-                                setExpandedId(null);
-                              }}
-                              className="px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-semibold"
-                            >
-                              Pay
-                            </button>
+                          <>
+                            {/* Pay from wallet pills */}
+                            <div className="space-y-1.5">
+                              <p className="text-[11px] font-medium text-slate-400">Paid from</p>
+                              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                                {state.wallets.map((w) => (
+                                  <button
+                                    key={w.id}
+                                    type="button"
+                                    onClick={() => setPayWalletId(w.id)}
+                                    className={`shrink-0 px-3 py-1 rounded-full text-xs font-semibold transition-colors ${
+                                      payWalletId === w.id
+                                        ? 'bg-[#0B0F17] text-white'
+                                        : 'bg-white border border-slate-200 text-slate-600'
+                                    }`}
+                                  >
+                                    {w.name}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 flex-1">
+                                <input
+                                  type="number"
+                                  min="1"
+                                  max={remaining}
+                                  value={payAmount}
+                                  onChange={(e) => setPayAmount(e.target.value)}
+                                  className="w-28 px-3 py-1.5 text-xs font-mono-num bg-white border border-slate-200 rounded-xl"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const amt = Number(payAmount);
+                                    if (!Number.isFinite(amt) || amt <= 0) return;
+                                    const applied = Math.min(remaining, amt);
+                                    const fromName = resolveEndpointName(state.wallets, payWalletId);
+                                    logDebtPayment(debt.id, applied, payWalletId);
+                                    toast({
+                                      title: 'Payment logged',
+                                      description: `${debt.creditor} · ${formatCurrency(applied, currency)} from ${fromName}`,
+                                      tone: 'success',
+                                    });
+                                    setExpandedId(null);
+                                  }}
+                                  className="px-3.5 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-semibold"
+                                >
+                                  Pay
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    const fromName = resolveEndpointName(state.wallets, payWalletId);
+                                    const ok = await confirm({
+                                      title: `Clear "${debt.creditor}"?`,
+                                      description: `Logs ${formatCurrency(remaining, currency)} from ${fromName} in your ledger.`,
+                                      confirmLabel: 'Clear',
+                                      tone: 'emerald',
+                                    });
+                                    if (!ok) return;
+                                    logDebtPayment(debt.id, remaining, payWalletId);
+                                    toast({
+                                      title: 'Cleared',
+                                      description: `${debt.creditor} paid from ${fromName}`,
+                                      tone: 'success',
+                                    });
+                                    setExpandedId(null);
+                                  }}
+                                  className="px-3.5 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold"
+                                >
+                                  Clear
+                                </button>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const ok = await confirm({
+                                    title: 'Remove debt?',
+                                    description: `Delete "${debt.creditor}"?`,
+                                    confirmLabel: 'Remove',
+                                    tone: 'danger',
+                                  });
+                                  if (!ok) return;
+                                  deleteDebt(debt.id);
+                                  toast({ title: 'Removed', tone: 'info' });
+                                }}
+                                className="p-1.5 text-slate-400 hover:text-rose-600"
+                                aria-label="Delete debt"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </>
+                        ) : (
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs text-emerald-600 font-medium">Paid in full</span>
                             <button
                               type="button"
                               onClick={async () => {
                                 const ok = await confirm({
-                                  title: `Clear "${debt.creditor}"?`,
-                                  description: `Logs ${formatCurrency(remaining, currency)} in your ledger.`,
-                                  confirmLabel: 'Clear',
-                                  tone: 'emerald',
+                                  title: 'Remove debt?',
+                                  description: `Delete "${debt.creditor}"?`,
+                                  confirmLabel: 'Remove',
+                                  tone: 'danger',
                                 });
                                 if (!ok) return;
-                                logDebtPayment(debt.id, remaining);
-                                toast({ title: 'Cleared', description: debt.creditor, tone: 'success' });
-                                setExpandedId(null);
+                                deleteDebt(debt.id);
+                                toast({ title: 'Removed', tone: 'info' });
                               }}
-                              className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold"
+                              className="p-1.5 text-slate-400 hover:text-rose-600"
+                              aria-label="Delete debt"
                             >
-                              Clear
+                              <Trash2 className="w-4 h-4" />
                             </button>
                           </div>
-                        ) : (
-                          <span className="text-xs text-emerald-600 font-medium">Paid in full</span>
                         )}
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            const ok = await confirm({
-                              title: 'Remove debt?',
-                              description: `Delete "${debt.creditor}"?`,
-                              confirmLabel: 'Remove',
-                              tone: 'danger',
-                            });
-                            if (!ok) return;
-                            deleteDebt(debt.id);
-                            toast({ title: 'Removed', tone: 'info' });
-                          }}
-                          className="p-1.5 text-slate-400 hover:text-rose-600"
-                          aria-label="Delete debt"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
                       </div>
                     )}
                   </div>
