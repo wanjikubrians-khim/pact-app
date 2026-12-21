@@ -37,6 +37,7 @@ export function LedgerView({ onOpenQuickLog, initialWalletFilter = 'all' }: Ledg
     importTransactions,
     addRecurringBill,
     markBillPaid,
+    markBillsPaidBatch,
     deleteRecurringBill,
   } = usePact();
   const { toast, confirm } = useFeedback();
@@ -56,6 +57,10 @@ export function LedgerView({ onOpenQuickLog, initialWalletFilter = 'all' }: Ledg
   const [billTitle, setBillTitle] = useState('');
   const [billAmount, setBillAmount] = useState('');
   const [billDueDay, setBillDueDay] = useState('5');
+  const [billWalletId, setBillWalletId] = useState<string>(state.wallets[0]?.id ?? 'w-mpesa');
+
+  const unpaidBills = state.recurringBills.filter((b) => b.lastPaidCycle !== activeCycle);
+  const unpaidBillsTotal = unpaidBills.reduce((sum, b) => sum + b.amount, 0);
 
   const summary = computeCashSummary(state.transactions, state.debts, state.settings);
 
@@ -362,6 +367,59 @@ export function LedgerView({ onOpenQuickLog, initialWalletFilter = 'all' }: Ledg
         </>
       ) : (
         <div className="space-y-4">
+          {unpaidBills.length > 0 && (
+            <div className="bg-white rounded-[22px] border border-slate-200/70 p-4 space-y-3 shadow-xs">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs text-slate-400">Pay from</p>
+                  <div className="flex items-center gap-1.5 mt-1.5 overflow-x-auto">
+                    {state.wallets.map((w) => (
+                      <button
+                        key={w.id}
+                        type="button"
+                        onClick={() => setBillWalletId(w.id)}
+                        className={`shrink-0 px-3 py-1 rounded-full text-xs font-semibold ${
+                          billWalletId === w.id
+                            ? 'bg-[#0B0F17] text-white'
+                            : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
+                        {w.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+              {unpaidBills.length > 1 && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const fromName = resolveEndpointName(state.wallets, billWalletId);
+                    const ok = await confirm({
+                      title: `Pay all ${unpaidBills.length} due bills?`,
+                      description: `Logs ${formatCurrency(unpaidBillsTotal, currency)} total from ${fromName} in ${formatCycleLabel(activeCycle)}.`,
+                      confirmLabel: `Pay ${formatCurrency(unpaidBillsTotal, currency, true)}`,
+                      tone: 'emerald',
+                    });
+                    if (!ok) return;
+                    markBillsPaidBatch(
+                      unpaidBills.map((b) => b.id),
+                      billWalletId
+                    );
+                    toast({
+                      title: 'All due bills paid',
+                      description: `${unpaidBills.length} bills paid from ${fromName}.`,
+                      tone: 'success',
+                    });
+                  }}
+                  className="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold"
+                >
+                  Batch Pay All Due ({unpaidBills.length}) · {mask(unpaidBillsTotal)}
+                </button>
+              )}
+            </div>
+          )}
+
           {showAddBill && (
             <form
               onSubmit={handleAddBill}
@@ -438,8 +496,12 @@ export function LedgerView({ onOpenQuickLog, initialWalletFilter = 'all' }: Ledg
                               tone: 'emerald',
                             });
                             if (!ok) return;
-                            markBillPaid(bill.id);
-                            toast({ title: 'Marked paid', description: bill.title, tone: 'success' });
+                            markBillPaid(bill.id, billWalletId);
+                            toast({
+                              title: 'Marked paid',
+                              description: `${bill.title} from ${resolveEndpointName(state.wallets, billWalletId)}`,
+                              tone: 'success',
+                            });
                           }}
                           className="h-8 px-3 rounded-full bg-slate-900 text-white text-xs font-semibold"
                         >

@@ -63,6 +63,10 @@ interface PactContextValue {
   // Debts
   addDebt: (debt: Omit<DebtItem, 'id'>) => void;
   logDebtPayment: (debtId: string, amount: number, walletId?: string) => void;
+  logBatchDebtPayments: (
+    payments: { debtId: string; amount: number }[],
+    walletId?: string
+  ) => void;
   deleteDebt: (debtId: string) => void;
   // Vision Board
   addVisionItem: (item: Omit<VisionItem, 'id'>) => void;
@@ -77,7 +81,8 @@ interface PactContextValue {
   deleteDisciplinePact: (pactId: string) => void;
   // Recurring Bills
   addRecurringBill: (bill: Omit<RecurringBill, 'id'>) => void;
-  markBillPaid: (billId: string) => void;
+  markBillPaid: (billId: string, walletId?: string) => void;
+  markBillsPaidBatch: (billIds: string[], walletId?: string) => void;
   deleteRecurringBill: (billId: string) => void;
   // Impulse Cooldown Vault
   addCooldownItem: (item: { title: string; amount: number; cooldownHours: 24 | 48 | 72; reason?: string }) => void;
@@ -489,6 +494,57 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
+  const logBatchDebtPayments = useCallback(
+    (payments: { debtId: string; amount: number }[], walletId?: string) => {
+      const valid = payments.filter((p) => p.amount > 0);
+      if (valid.length === 0) return;
+
+      setState((prev) => {
+        const payMap = new Map(valid.map((p) => [p.debtId, p.amount]));
+        const today = new Date().toISOString().slice(0, 10);
+        const sourceWallet = walletId ?? prev.wallets[0]?.id;
+        const newTxs: Transaction[] = [];
+
+        const updatedDebts = prev.debts.map((d) => {
+          const amt = payMap.get(d.id);
+          if (!amt || amt <= 0) return d;
+          const remaining = Math.max(0, Number((d.principal - d.paidAmount).toFixed(2)));
+          const applied = Math.min(remaining, amt);
+          if (applied <= 0) return d;
+
+          const nextPaid = Math.min(d.principal, Number((d.paidAmount + applied).toFixed(2)));
+          const cleared = nextPaid >= d.principal - 0.01;
+
+          newTxs.push({
+            id: makeId('tx'),
+            cycleKey: prev.settings.activeCycle,
+            kind: 'outflow',
+            title: `Debt Payment — ${d.creditor}`,
+            amount: applied,
+            classification: 'debt_repayment',
+            status: 'paid',
+            occurredOn: today,
+            walletId: sourceWallet,
+            notes: cleared ? 'Batch wipeout — cleared in full.' : 'Batch debt payment.',
+          });
+
+          return {
+            ...d,
+            paidAmount: nextPaid,
+            status: cleared ? ('cleared' as const) : ('active' as const),
+          };
+        });
+
+        return {
+          ...prev,
+          debts: updatedDebts,
+          transactions: [...newTxs, ...prev.transactions],
+        };
+      });
+    },
+    []
+  );
+
   const deleteDebt = useCallback((debtId: string) => {
     setState((prev) => ({
       ...prev,
@@ -583,7 +639,7 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
     }));
   }, []);
 
-  const markBillPaid = useCallback((billId: string) => {
+  const markBillPaid = useCallback((billId: string, walletId?: string) => {
     setState((prev) => {
       const bill = prev.recurringBills.find((b) => b.id === billId);
       if (!bill) return prev;
@@ -597,6 +653,7 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
         classification: bill.classification,
         status: 'paid',
         occurredOn: new Date().toISOString().slice(0, 10),
+        walletId: walletId ?? prev.wallets[0]?.id,
         notes: 'Logged from recurring commitment.',
       };
       return {
@@ -605,6 +662,41 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
           b.id === billId ? { ...b, lastPaidCycle: cycle } : b
         ),
         transactions: [newTx, ...prev.transactions],
+      };
+    });
+  }, []);
+
+  const markBillsPaidBatch = useCallback((billIds: string[], walletId?: string) => {
+    if (billIds.length === 0) return;
+    setState((prev) => {
+      const idSet = new Set(billIds);
+      const cycle = prev.settings.activeCycle;
+      const today = new Date().toISOString().slice(0, 10);
+      const sourceWallet = walletId ?? prev.wallets[0]?.id;
+      const newTxs: Transaction[] = [];
+
+      const updatedBills = prev.recurringBills.map((b) => {
+        if (!idSet.has(b.id) || b.lastPaidCycle === cycle) return b;
+        newTxs.push({
+          id: makeId('tx'),
+          cycleKey: cycle,
+          kind: 'outflow',
+          title: b.title,
+          amount: b.amount,
+          classification: b.classification,
+          status: 'paid',
+          occurredOn: today,
+          walletId: sourceWallet,
+          notes: 'Batch settled from monthly bills.',
+        });
+        return { ...b, lastPaidCycle: cycle };
+      });
+
+      if (newTxs.length === 0) return prev;
+      return {
+        ...prev,
+        recurringBills: updatedBills,
+        transactions: [...newTxs, ...prev.transactions],
       };
     });
   }, []);
@@ -785,6 +877,7 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
       executeResetPlan,
       addDebt,
       logDebtPayment,
+      logBatchDebtPayments,
       deleteDebt,
       addVisionItem,
       updateVisionItem,
@@ -797,6 +890,7 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
       deleteDisciplinePact,
       addRecurringBill,
       markBillPaid,
+      markBillsPaidBatch,
       deleteRecurringBill,
       addCooldownItem,
       resolveCooldownItem,
@@ -835,6 +929,7 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
       executeResetPlan,
       addDebt,
       logDebtPayment,
+      logBatchDebtPayments,
       deleteDebt,
       addVisionItem,
       updateVisionItem,
@@ -847,6 +942,7 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
       deleteDisciplinePact,
       addRecurringBill,
       markBillPaid,
+      markBillsPaidBatch,
       deleteRecurringBill,
       addCooldownItem,
       resolveCooldownItem,

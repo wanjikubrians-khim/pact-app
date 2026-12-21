@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { ChevronRight, Plus, Trash2 } from 'lucide-react';
+import { Check, ChevronRight, Plus, Trash2 } from 'lucide-react';
 import { computeDebtSummary, formatCurrency, resolveEndpointName } from '@/lib/finance';
 import { usePact } from '@/lib/store';
 import { useFeedback } from '@/components/ui/FeedbackProvider';
@@ -11,6 +11,7 @@ export function DebtView() {
     state,
     addDebt,
     logDebtPayment,
+    logBatchDebtPayments,
     deleteDebt,
     addCooldownItem,
     resolveCooldownItem,
@@ -30,6 +31,67 @@ export function DebtView() {
   const [hasDailyFee, setHasDailyFee] = useState(false);
   const [payAmount, setPayAmount] = useState('');
   const [payWalletId, setPayWalletId] = useState<string>(state.wallets[0]?.id ?? 'w-mpesa');
+
+  // Batch pay mode
+  const [batchMode, setBatchMode] = useState(false);
+  const [batchAmounts, setBatchAmounts] = useState<Record<string, number>>({});
+
+  const activeDebts = summary.prioritizedDebts.filter(
+    (d) => d.status === 'active' && d.principal - d.paidAmount > 0
+  );
+
+  const toggleBatchMode = () => {
+    if (batchMode) {
+      setBatchMode(false);
+      setBatchAmounts({});
+      return;
+    }
+    const initial: Record<string, number> = {};
+    for (const d of activeDebts) {
+      initial[d.id] = Math.max(0, Number((d.principal - d.paidAmount).toFixed(2)));
+    }
+    setBatchAmounts(initial);
+    setExpandedId(null);
+    setBatchMode(true);
+  };
+
+  const toggleBatchDebt = (debtId: string, remaining: number) => {
+    setBatchAmounts((prev) => {
+      const next = { ...prev };
+      if (debtId in next) {
+        delete next[debtId];
+      } else {
+        next[debtId] = remaining;
+      }
+      return next;
+    });
+  };
+
+  const batchSelectedEntries = Object.entries(batchAmounts).filter(([, amt]) => amt > 0);
+  const batchTotal = batchSelectedEntries.reduce((sum, [, amt]) => sum + amt, 0);
+
+  const handleConfirmBatchPay = async () => {
+    if (batchSelectedEntries.length === 0) return;
+    const fromName = resolveEndpointName(state.wallets, payWalletId);
+    const ok = await confirm({
+      title: `Pay ${batchSelectedEntries.length} debts at once?`,
+      description: `Logs ${formatCurrency(batchTotal, currency)} total from ${fromName} across ${batchSelectedEntries.length} facilities.`,
+      confirmLabel: `Pay ${formatCurrency(batchTotal, currency, true)}`,
+      tone: 'emerald',
+    });
+    if (!ok) return;
+    logBatchDebtPayments(
+      batchSelectedEntries.map(([debtId, amount]) => ({ debtId, amount })),
+      payWalletId
+    );
+    toast({
+      title: 'Batch payment complete',
+      description: `${batchSelectedEntries.length} debts paid (${formatCurrency(batchTotal, currency)}) from ${fromName}.`,
+      tone: 'success',
+    });
+    setBatchMode(false);
+    setBatchAmounts({});
+  };
 
   const [coolTitle, setCoolTitle] = useState('');
   const [coolAmount, setCoolAmount] = useState('');
@@ -74,14 +136,29 @@ export function DebtView() {
       {/* Header */}
       <div className="flex items-center justify-between px-1">
         <h1 className="text-[22px] font-bold tracking-tight text-slate-900">Debts</h1>
-        <button
-          type="button"
-          onClick={() => setShowAdd((v) => !v)}
-          className="h-9 w-9 rounded-full bg-[#0B0F17] text-white flex items-center justify-center"
-          aria-label="Add item"
-        >
-          <Plus className="w-4 h-4" />
-        </button>
+        <div className="flex items-center gap-1.5">
+          {tab === 'debts' && activeDebts.length > 1 && (
+            <button
+              type="button"
+              onClick={toggleBatchMode}
+              className={`h-9 px-3.5 rounded-full text-xs font-semibold transition-colors ${
+                batchMode
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-white border border-slate-200/80 text-slate-700'
+              }`}
+            >
+              {batchMode ? 'Done' : 'Batch Pay'}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setShowAdd((v) => !v)}
+            className="h-9 w-9 rounded-full bg-[#0B0F17] text-white flex items-center justify-center"
+            aria-label="Add item"
+          >
+            <Plus className="w-4 h-4" />
+          </button>
+        </div>
       </div>
 
       {/* Segmented Control */}
@@ -181,6 +258,39 @@ export function DebtView() {
             </form>
           )}
 
+          {/* Batch Pay Controls */}
+          {batchMode && (
+            <div className="bg-white rounded-[22px] border border-slate-200/70 p-4 space-y-3 shadow-xs animate-pact-in">
+              <div className="space-y-1.5">
+                <p className="text-[11px] font-medium text-slate-400">Pay selected debts from</p>
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                  {state.wallets.map((w) => (
+                    <button
+                      key={w.id}
+                      type="button"
+                      onClick={() => setPayWalletId(w.id)}
+                      className={`shrink-0 px-3 py-1 rounded-full text-xs font-semibold transition-colors ${
+                        payWalletId === w.id
+                          ? 'bg-[#0B0F17] text-white'
+                          : 'bg-slate-100 text-slate-600'
+                      }`}
+                    >
+                      {w.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={batchSelectedEntries.length === 0}
+                onClick={handleConfirmBatchPay}
+                className="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold disabled:opacity-40"
+              >
+                Pay {batchSelectedEntries.length} Selected · {formatCurrency(batchTotal, currency)}
+              </button>
+            </div>
+          )}
+
           {/* Grouped Debts Card */}
           <div className="bg-white rounded-[22px] border border-slate-200/70 shadow-xs overflow-hidden divide-y divide-slate-100">
             {summary.prioritizedDebts.length === 0 ? (
@@ -190,11 +300,54 @@ export function DebtView() {
             ) : (
               summary.prioritizedDebts.map((debt) => {
                 const remaining = Math.max(0, Number((debt.principal - debt.paidAmount).toFixed(2)));
-                const isOpen = expandedId === debt.id;
+                const isOpen = !batchMode && expandedId === debt.id;
                 const cleared = debt.status === 'cleared' || remaining <= 0;
+                const isChecked = debt.id in batchAmounts;
 
                 return (
                   <div key={debt.id}>
+                    {batchMode && !cleared ? (
+                      <div className="px-4 py-3.5 flex items-center justify-between gap-3">
+                        <button
+                          type="button"
+                          onClick={() => toggleBatchDebt(debt.id, remaining)}
+                          className="flex items-center gap-3 min-w-0 flex-1 text-left"
+                        >
+                          <span
+                            className={`h-5 w-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+                              isChecked
+                                ? 'bg-emerald-600 border-emerald-600 text-white'
+                                : 'border-slate-300 bg-white'
+                            }`}
+                          >
+                            {isChecked && <Check className="w-3.5 h-3.5" />}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="text-sm font-medium text-slate-900 truncate">
+                              {debt.creditor}
+                            </p>
+                            <p className="text-[11px] text-slate-400">
+                              Owed {mask(remaining)}
+                            </p>
+                          </div>
+                        </button>
+                        {isChecked && (
+                          <input
+                            type="number"
+                            min="1"
+                            max={remaining}
+                            value={batchAmounts[debt.id] ?? remaining}
+                            onChange={(e) =>
+                              setBatchAmounts((prev) => ({
+                                ...prev,
+                                [debt.id]: Math.min(remaining, Math.max(0, Number(e.target.value) || 0)),
+                              }))
+                            }
+                            className="w-24 px-2.5 py-1.5 text-right text-xs font-mono-num bg-slate-50 border border-slate-200 rounded-xl shrink-0"
+                          />
+                        )}
+                      </div>
+                    ) : (
                     <button
                       type="button"
                       onClick={() => {
@@ -224,6 +377,7 @@ export function DebtView() {
                         />
                       </div>
                     </button>
+                    )}
 
                     {isOpen && (
                       <div className="px-4 pb-4 pt-3 bg-slate-50/70 border-t border-slate-100 space-y-3">
