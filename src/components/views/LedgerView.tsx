@@ -2,8 +2,9 @@
 
 import React, { useMemo, useRef, useState } from 'react';
 import {
-  CalendarClock,
-  CheckCircle2,
+  ArrowDownLeft,
+  ArrowUpRight,
+  Check,
   Download,
   Plus,
   Search,
@@ -25,34 +26,6 @@ interface LedgerViewProps {
   onOpenQuickLog: () => void;
 }
 
-type FilterOption = 'all' | 'inflow' | 'outflow' | 'shock' | 'upgrade' | 'essential';
-
-const CLASS_LABELS: Record<TransactionClassification, string> = {
-  income: 'Income',
-  debt_draw: 'Debt Draw',
-  essential: 'Essential',
-  upgrade: 'Tier Upgrade',
-  shock: 'Shock',
-  family: 'Family',
-  growth: 'Growth',
-  savings: 'Vault',
-  debt_repayment: 'Debt Pay',
-  flex: 'Flex',
-};
-
-const CLASS_DOTS: Record<TransactionClassification, string> = {
-  income: 'bg-emerald-500',
-  debt_draw: 'bg-amber-500',
-  essential: 'bg-slate-800',
-  upgrade: 'bg-indigo-500',
-  shock: 'bg-rose-500',
-  family: 'bg-amber-500',
-  growth: 'bg-indigo-600',
-  savings: 'bg-emerald-600',
-  debt_repayment: 'bg-teal-500',
-  flex: 'bg-slate-400',
-};
-
 export function LedgerView({ onOpenQuickLog }: LedgerViewProps) {
   const {
     state,
@@ -63,20 +36,22 @@ export function LedgerView({ onOpenQuickLog }: LedgerViewProps) {
     deleteRecurringBill,
   } = usePact();
   const { toast, confirm } = useFeedback();
-  const { currency, activeCycle } = state.settings;
+  const { currency, activeCycle, hideBalances } = state.settings;
 
-  const [subTab, setSubTab] = useState<'movements' | 'recurring'>('movements');
-  const [filter, setFilter] = useState<FilterOption>('all');
+  const [tab, setTab] = useState<'transactions' | 'bills'>('transactions');
+  const [kindFilter, setKindFilter] = useState<'all' | 'inflow' | 'outflow'>('all');
   const [query, setQuery] = useState('');
+  const [showAddBill, setShowAddBill] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Recurring bill form state
   const [billTitle, setBillTitle] = useState('');
   const [billAmount, setBillAmount] = useState('');
   const [billDueDay, setBillDueDay] = useState('5');
-  const [billClass, setBillClass] = useState<TransactionClassification>('essential');
 
   const summary = computeCashSummary(state.transactions, state.debts, state.settings);
+
+  const mask = (amount: number, compact = false) =>
+    hideBalances ? `${currency} •••••` : formatCurrency(amount, currency, compact);
 
   const cycleTransactions = useMemo(
     () => state.transactions.filter((t) => t.cycleKey === activeCycle),
@@ -86,33 +61,23 @@ export function LedgerView({ onOpenQuickLog }: LedgerViewProps) {
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return cycleTransactions.filter((tx) => {
-      if (filter === 'inflow' && tx.kind !== 'inflow') return false;
-      if (filter === 'outflow' && tx.kind !== 'outflow') return false;
-      if (filter === 'shock' && tx.classification !== 'shock') return false;
-      if (filter === 'upgrade' && tx.classification !== 'upgrade') return false;
-      if (filter === 'essential' && tx.classification !== 'essential') return false;
-      if (q) {
-        const hay = `${tx.title} ${tx.notes ?? ''} ${tx.classification}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
+      if (kindFilter !== 'all' && tx.kind !== kindFilter) return false;
+      if (q && !`${tx.title} ${tx.notes ?? ''}`.toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [cycleTransactions, filter, query]);
+  }, [cycleTransactions, kindFilter, query]);
 
   const handleExportCsv = () => {
+    if (cycleTransactions.length === 0) return;
     const csv = exportTransactionsToCsv(cycleTransactions);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `pact-ledger-${activeCycle}.csv`;
+    a.download = `pact-${activeCycle}.csv`;
     a.click();
     URL.revokeObjectURL(url);
-    toast({
-      title: 'Ledger exported',
-      description: `Saved ${cycleTransactions.length} entries to pact-ledger-${activeCycle}.csv.`,
-      tone: 'success',
-    });
+    toast({ title: 'Exported CSV', description: `${cycleTransactions.length} entries saved.`, tone: 'success' });
   };
 
   const handleImportCsv = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -122,26 +87,18 @@ export function LedgerView({ onOpenQuickLog }: LedgerViewProps) {
     const parsed = parseCsvToTransactions(text, activeCycle);
     e.target.value = '';
     if (parsed.length === 0) {
-      toast({
-        title: 'Import skipped',
-        description: 'No valid rows found. Use Date,Title,Amount,Kind or Pact CSV format.',
-        tone: 'error',
-      });
+      toast({ title: 'No valid rows found', description: 'Check your CSV format.', tone: 'error' });
       return;
     }
     const ok = await confirm({
-      title: `Import ${parsed.length} ledger entries?`,
-      description: `Found ${parsed.length} valid rows in "${file.name}". Import them into ${formatCycleLabel(activeCycle)}?`,
-      confirmLabel: `Import ${parsed.length} Rows`,
+      title: `Import ${parsed.length} transactions?`,
+      description: `Add ${parsed.length} rows from "${file.name}" into ${formatCycleLabel(activeCycle)}?`,
+      confirmLabel: 'Import',
       tone: 'emerald',
     });
     if (!ok) return;
     importTransactions(parsed);
-    toast({
-      title: 'CSV imported',
-      description: `Added ${parsed.length} entries to ${formatCycleLabel(activeCycle)}.`,
-      tone: 'success',
-    });
+    toast({ title: 'Imported', description: `${parsed.length} entries added.`, tone: 'success' });
   };
 
   const handleAddBill = (e: React.FormEvent) => {
@@ -152,41 +109,21 @@ export function LedgerView({ onOpenQuickLog }: LedgerViewProps) {
       title: billTitle.trim(),
       amount: amt,
       dueDay: Math.max(1, Math.min(31, Number(billDueDay) || 1)),
-      classification: billClass,
+      classification: 'essential' as TransactionClassification,
       lastPaidCycle: null,
     });
-    toast({
-      title: 'Recurring bill added',
-      description: `${billTitle.trim()} · ${formatCurrency(amt, currency)} (due day ${billDueDay}).`,
-      tone: 'success',
-    });
+    toast({ title: 'Bill saved', description: billTitle.trim(), tone: 'success' });
     setBillTitle('');
     setBillAmount('');
+    setShowAddBill(false);
   };
 
-  const filters: { id: FilterOption; label: string }[] = [
-    { id: 'all', label: 'All' },
-    { id: 'inflow', label: 'Inflows' },
-    { id: 'outflow', label: 'Outflows' },
-    { id: 'essential', label: 'Essentials' },
-    { id: 'upgrade', label: 'Upgrades' },
-    { id: 'shock', label: 'Shocks' },
-  ];
-
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div>
-          <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-emerald-600">
-            {formatCycleLabel(activeCycle)}
-          </p>
-          <h1 className="text-3xl font-extrabold tracking-tight text-slate-900 mt-1">
-            Cashflow Ledger
-          </h1>
-        </div>
-
-        <div className="flex items-center gap-2 flex-wrap">
+    <div className="space-y-5 max-w-xl mx-auto lg:max-w-3xl">
+      {/* Clean Header */}
+      <div className="flex items-center justify-between px-1">
+        <h1 className="text-[22px] font-bold tracking-tight text-slate-900">Ledger</h1>
+        <div className="flex items-center gap-1.5">
           <input
             ref={fileInputRef}
             type="file"
@@ -197,172 +134,159 @@ export function LedgerView({ onOpenQuickLog }: LedgerViewProps) {
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            className="h-9 w-9 rounded-full bg-white border border-slate-200/80 flex items-center justify-center text-slate-600"
+            aria-label="Import CSV"
           >
-            <Upload className="w-3.5 h-3.5" />
-            Import CSV
+            <Upload className="w-4 h-4" />
           </button>
           <button
             type="button"
             onClick={handleExportCsv}
             disabled={cycleTransactions.length === 0}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+            className="h-9 w-9 rounded-full bg-white border border-slate-200/80 flex items-center justify-center text-slate-600 disabled:opacity-35"
+            aria-label="Export CSV"
           >
-            <Download className="w-3.5 h-3.5" />
-            Export
+            <Download className="w-4 h-4" />
           </button>
           <button
             type="button"
-            onClick={onOpenQuickLog}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800"
+            onClick={tab === 'transactions' ? onOpenQuickLog : () => setShowAddBill((v) => !v)}
+            className="h-9 w-9 rounded-full bg-[#0B0F17] text-white flex items-center justify-center"
+            aria-label={tab === 'transactions' ? 'Add transaction' : 'Add bill'}
           >
-            <Plus className="w-3.5 h-3.5" />
-            Record
+            <Plus className="w-4 h-4" />
           </button>
         </div>
       </div>
 
-      {/* Segmented Switch: Movements vs Recurring Bills */}
-      <div className="inline-flex p-1 rounded-2xl bg-slate-200/70">
+      {/* Segmented Control */}
+      <div className="grid grid-cols-2 p-1 rounded-2xl bg-slate-200/70">
         <button
           type="button"
-          onClick={() => setSubTab('movements')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${
-            subTab === 'movements' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
+          onClick={() => setTab('transactions')}
+          className={`py-2 rounded-xl text-xs font-semibold transition-all ${
+            tab === 'transactions' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
           }`}
         >
-          Movements ({cycleTransactions.length})
+          Transactions
         </button>
         <button
           type="button"
-          onClick={() => setSubTab('recurring')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all inline-flex items-center gap-1.5 ${
-            subTab === 'recurring' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
+          onClick={() => setTab('bills')}
+          className={`py-2 rounded-xl text-xs font-semibold transition-all ${
+            tab === 'bills' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
           }`}
         >
-          <CalendarClock className="w-3.5 h-3.5" />
-          Recurring Bills ({state.recurringBills.length})
+          Monthly Bills
         </button>
       </div>
 
-      {subTab === 'movements' ? (
+      {tab === 'transactions' ? (
         <>
-          {/* Totals */}
-          <div className="grid grid-cols-3 gap-3">
-            <div className="pact-card p-4">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                Inflows
-              </p>
-              <p className="font-mono-num text-sm sm:text-lg font-bold text-emerald-600 mt-1">
-                {formatCurrency(summary.totalInflows, currency)}
+          {/* Compact Summary Pill */}
+          <div className="bg-white rounded-[22px] border border-slate-200/70 shadow-xs px-4 py-3.5 grid grid-cols-3 gap-2 text-center">
+            <div>
+              <p className="text-[11px] text-slate-400">In</p>
+              <p className="font-mono-num text-sm font-semibold text-emerald-600 mt-0.5">
+                {mask(summary.totalInflows, true)}
               </p>
             </div>
-            <div className="pact-card p-4">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                Outflows
-              </p>
-              <p className="font-mono-num text-sm sm:text-lg font-bold text-slate-900 mt-1">
-                {formatCurrency(summary.totalOutflows, currency)}
+            <div className="border-x border-slate-100">
+              <p className="text-[11px] text-slate-400">Out</p>
+              <p className="font-mono-num text-sm font-semibold text-slate-900 mt-0.5">
+                {mask(summary.totalOutflows, true)}
               </p>
             </div>
-            <div className="pact-card p-4">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                Net Cash
-              </p>
-              <p className="font-mono-num text-sm sm:text-lg font-bold text-slate-900 mt-1">
-                {formatCurrency(summary.cashInHand, currency)}
+            <div>
+              <p className="text-[11px] text-slate-400">Left</p>
+              <p className="font-mono-num text-sm font-semibold text-slate-900 mt-0.5">
+                {mask(summary.cashInHand, true)}
               </p>
             </div>
           </div>
 
-          {/* Search & Filters */}
-          <div className="flex flex-col sm:flex-row gap-3">
+          {/* Quiet Search + Filter */}
+          <div className="flex items-center gap-2">
             <div className="relative flex-1">
               <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
-                placeholder="Search title, note, or category..."
+                placeholder="Search"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                className="w-full pl-10 pr-4 py-2.5 text-sm bg-white border border-slate-200 rounded-xl text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-slate-900"
+                className="w-full pl-9 pr-3 py-2.5 text-sm bg-white border border-slate-200/80 rounded-2xl focus:outline-none focus:border-slate-400"
               />
             </div>
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
-              {filters.map((f) => (
+            <div className="inline-flex bg-white border border-slate-200/80 rounded-2xl p-1">
+              {(['all', 'inflow', 'outflow'] as const).map((k) => (
                 <button
-                  key={f.id}
+                  key={k}
                   type="button"
-                  onClick={() => setFilter(f.id)}
-                  className={`shrink-0 px-3 py-2 rounded-xl text-xs font-semibold transition-all ${
-                    filter === f.id
-                      ? 'bg-slate-900 text-white'
-                      : 'bg-white text-slate-600 border border-slate-200 hover:text-slate-900'
+                  onClick={() => setKindFilter(k)}
+                  className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold capitalize ${
+                    kindFilter === k ? 'bg-slate-900 text-white' : 'text-slate-500'
                   }`}
                 >
-                  {f.label}
+                  {k === 'all' ? 'All' : k === 'inflow' ? 'In' : 'Out'}
                 </button>
               ))}
             </div>
           </div>
 
-          {/* Movements List */}
-          <div className="pact-card overflow-hidden divide-y divide-slate-100">
+          {/* Grouped List */}
+          <div className="bg-white rounded-[22px] border border-slate-200/70 shadow-xs overflow-hidden divide-y divide-slate-100">
             {filtered.length === 0 ? (
-              <div className="p-12 text-center space-y-2">
-                <p className="text-sm font-semibold text-slate-700">
-                  No movements recorded for {formatCycleLabel(activeCycle)}
-                </p>
-                <p className="text-xs text-slate-400">
-                  Log your first inflow or outflow, or import a CSV bank/M-Pesa sheet.
-                </p>
+              <div className="py-10 px-4 text-center text-xs text-slate-400">
+                No transactions for {formatCycleLabel(activeCycle)}.
               </div>
             ) : (
               filtered.map((tx) => (
                 <div
                   key={tx.id}
-                  className="px-4 sm:px-5 py-3.5 flex items-center justify-between gap-4 hover:bg-slate-50/80 transition-colors group"
+                  className="px-4 py-3.5 flex items-center justify-between gap-3 group"
                 >
-                  <div className="flex items-center gap-3 min-w-0 flex-1">
-                    <span
-                      className={`h-2.5 w-2.5 rounded-full shrink-0 ${CLASS_DOTS[tx.classification]}`}
-                    />
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div
+                      className={`h-9 w-9 rounded-xl flex items-center justify-center shrink-0 ${
+                        tx.kind === 'inflow'
+                          ? 'bg-emerald-50 text-emerald-600'
+                          : 'bg-slate-100 text-slate-600'
+                      }`}
+                    >
+                      {tx.kind === 'inflow' ? (
+                        <ArrowDownLeft className="w-4 h-4" />
+                      ) : (
+                        <ArrowUpRight className="w-4 h-4" />
+                      )}
+                    </div>
                     <div className="min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <p className="text-sm font-semibold text-slate-900 truncate">{tx.title}</p>
-                        <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
-                          {CLASS_LABELS[tx.classification]}
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-400 mt-0.5 truncate">
-                        <span className="font-mono-num">{tx.occurredOn}</span>
-                        {tx.notes ? ` · ${tx.notes}` : ''}
-                      </p>
+                      <p className="text-sm font-medium text-slate-900 truncate">{tx.title}</p>
+                      <p className="text-[11px] text-slate-400 font-mono-num">{tx.occurredOn}</p>
                     </div>
                   </div>
-
-                  <div className="flex items-center gap-3 shrink-0">
+                  <div className="flex items-center gap-2 shrink-0">
                     <p
-                      className={`font-mono-num text-sm font-bold ${
+                      className={`font-mono-num text-sm font-semibold ${
                         tx.kind === 'inflow' ? 'text-emerald-600' : 'text-slate-900'
                       }`}
                     >
                       {tx.kind === 'inflow' ? '+' : '-'}
-                      {formatCurrency(tx.amount, currency)}
+                      {mask(tx.amount)}
                     </p>
                     <button
                       type="button"
                       onClick={async () => {
                         const ok = await confirm({
-                          title: 'Delete ledger entry?',
-                          description: `Remove "${tx.title}" (${formatCurrency(tx.amount, currency)}) from your ledger?`,
+                          title: 'Delete transaction?',
+                          description: `Remove "${tx.title}"?`,
                           confirmLabel: 'Delete',
                           tone: 'danger',
                         });
                         if (!ok) return;
                         deleteTransaction(tx.id);
-                        toast({ title: 'Entry deleted', description: tx.title, tone: 'info' });
+                        toast({ title: 'Deleted', description: tx.title, tone: 'info' });
                       }}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 sm:opacity-0 sm:group-hover:opacity-100 transition-all"
+                      className="p-1.5 text-slate-300 hover:text-rose-500"
                       aria-label={`Delete ${tx.title}`}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -374,89 +298,70 @@ export function LedgerView({ onOpenQuickLog }: LedgerViewProps) {
           </div>
         </>
       ) : (
-        /* Recurring Bills Guard */
         <div className="space-y-4">
-          <form onSubmit={handleAddBill} className="pact-card p-5 space-y-3">
-            <h2 className="text-sm font-bold text-slate-900">Add Recurring Monthly Commitment</h2>
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+          {showAddBill && (
+            <form
+              onSubmit={handleAddBill}
+              className="bg-white rounded-[22px] border border-slate-200/70 p-4 space-y-3 shadow-xs"
+            >
               <input
                 type="text"
                 required
-                placeholder="Bill name (e.g. Rent, Fiber, VPS)"
+                placeholder="Bill name (e.g. Rent, Wi-Fi)"
                 value={billTitle}
                 onChange={(e) => setBillTitle(e.target.value)}
-                className="sm:col-span-2 px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-slate-900"
+                className="w-full px-3.5 py-2.5 text-sm bg-slate-50 rounded-xl focus:outline-none"
               />
-              <input
-                type="number"
-                required
-                min="1"
-                step="0.01"
-                placeholder={`Amount (${currency})`}
-                value={billAmount}
-                onChange={(e) => setBillAmount(e.target.value)}
-                className="px-3.5 py-2.5 text-sm font-mono-num bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-slate-900"
-              />
-              <div className="flex gap-2">
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="number"
+                  required
+                  min="1"
+                  placeholder={`Amount (${currency})`}
+                  value={billAmount}
+                  onChange={(e) => setBillAmount(e.target.value)}
+                  className="px-3.5 py-2.5 text-sm font-mono-num bg-slate-50 rounded-xl focus:outline-none"
+                />
                 <input
                   type="number"
                   min="1"
                   max="31"
-                  placeholder="Day"
+                  placeholder="Due day"
                   value={billDueDay}
                   onChange={(e) => setBillDueDay(e.target.value)}
-                  className="w-20 px-3 py-2.5 text-sm font-mono-num bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-slate-900"
-                  title="Due day of month"
+                  className="px-3.5 py-2.5 text-sm font-mono-num bg-slate-50 rounded-xl focus:outline-none"
                 />
-                <select
-                  value={billClass}
-                  onChange={(e) => setBillClass(e.target.value as TransactionClassification)}
-                  className="flex-1 px-2.5 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl"
-                >
-                  <option value="essential">Essential</option>
-                  <option value="family">Family</option>
-                  <option value="growth">Growth</option>
-                  <option value="savings">Vault</option>
-                </select>
               </div>
-            </div>
-            <div className="flex justify-end">
               <button
                 type="submit"
-                className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800"
+                className="w-full py-2.5 rounded-xl bg-slate-900 text-white text-xs font-semibold"
               >
-                Save Commitment
+                Add Bill
               </button>
-            </div>
-          </form>
+            </form>
+          )}
 
-          <div className="pact-card overflow-hidden divide-y divide-slate-100">
+          <div className="bg-white rounded-[22px] border border-slate-200/70 shadow-xs overflow-hidden divide-y divide-slate-100">
             {state.recurringBills.length === 0 ? (
-              <div className="p-10 text-center text-xs text-slate-400">
-                No recurring bills added yet. Track rent, Wi-Fi, family support, and subscriptions
-                for one-tap monthly settlement.
+              <div className="py-10 px-4 text-center text-xs text-slate-400">
+                No monthly bills added yet. Tap + to track recurring essentials.
               </div>
             ) : (
               state.recurringBills.map((bill) => {
                 const paid = bill.lastPaidCycle === activeCycle;
                 return (
-                  <div
-                    key={bill.id}
-                    className="px-5 py-4 flex items-center justify-between gap-4"
-                  >
-                    <div>
-                      <p className="text-sm font-semibold text-slate-900">{bill.title}</p>
-                      <p className="text-xs text-slate-400 mt-0.5">
-                        Due day {bill.dueDay} · {CLASS_LABELS[bill.classification]}
-                      </p>
+                  <div key={bill.id} className="px-4 py-3.5 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-slate-900 truncate">{bill.title}</p>
+                      <p className="text-[11px] text-slate-400">Day {bill.dueDay}</p>
                     </div>
-                    <div className="flex items-center gap-3">
-                      <span className="font-mono-num text-sm font-bold text-slate-900">
-                        {formatCurrency(bill.amount, currency)}
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="font-mono-num text-sm font-semibold text-slate-900">
+                        {mask(bill.amount)}
                       </span>
                       {paid ? (
-                        <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 text-xs font-bold">
-                          <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span className="h-8 px-2.5 rounded-full bg-emerald-50 text-emerald-600 text-xs font-semibold inline-flex items-center gap-1">
+                          <Check className="w-3.5 h-3.5" />
                           Paid
                         </span>
                       ) : (
@@ -465,37 +370,33 @@ export function LedgerView({ onOpenQuickLog }: LedgerViewProps) {
                           onClick={async () => {
                             const ok = await confirm({
                               title: `Mark "${bill.title}" paid?`,
-                              description: `Logs ${formatCurrency(bill.amount, currency)} as an outflow in ${formatCycleLabel(activeCycle)}.`,
+                              description: `Logs ${formatCurrency(bill.amount, currency)} in ${formatCycleLabel(activeCycle)}.`,
                               confirmLabel: 'Mark Paid',
                               tone: 'emerald',
                             });
                             if (!ok) return;
                             markBillPaid(bill.id);
-                            toast({
-                              title: 'Recurring bill paid',
-                              description: `${bill.title} logged to ledger.`,
-                              tone: 'success',
-                            });
+                            toast({ title: 'Marked paid', description: bill.title, tone: 'success' });
                           }}
-                          className="px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-emerald-600 transition-colors"
+                          className="h-8 px-3 rounded-full bg-slate-900 text-white text-xs font-semibold"
                         >
-                          Mark Paid
+                          Pay
                         </button>
                       )}
                       <button
                         type="button"
                         onClick={async () => {
                           const ok = await confirm({
-                            title: 'Delete recurring bill?',
-                            description: `Stop tracking "${bill.title}" as a recurring monthly commitment?`,
+                            title: 'Delete bill?',
+                            description: `Remove "${bill.title}"?`,
                             confirmLabel: 'Delete',
                             tone: 'danger',
                           });
                           if (!ok) return;
                           deleteRecurringBill(bill.id);
-                          toast({ title: 'Recurring bill removed', description: bill.title, tone: 'info' });
+                          toast({ title: 'Bill removed', tone: 'info' });
                         }}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600"
+                        className="p-1.5 text-slate-300 hover:text-rose-500"
                         aria-label={`Delete ${bill.title}`}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
