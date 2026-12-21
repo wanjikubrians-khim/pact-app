@@ -1,0 +1,83 @@
+@import "tailwindcss";
+
+:root {
+  --pact-canvas: #F8F7F4;
+  --pact-surface: #FFFFFF;
+  --pact-surface-muted: #F1EFEA;
+  --pact-border: #E5E1D8;
+  --pact-border-strong: #D1CCC0;
+  --pact-ink: #141311;
+  --pact-ink-secondary: #5E5A52;
+  --pact-ink-tertiary: #8A857B;
+  --pact-pine: #1B4332;
+  --pact-pine-soft: #EBF3EE;
+  --pact-ochre: #9A5012;
+  --pact-ochre-soft: #FBF1E6;
+  --pact-crimson: #991B1B;
+  --pact-crimson-soft: #FCECEC;
+}
+
+@layer base {
+  html {
+    background-color: var(--pact-canvas);
+    color: var(--pact-ink);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    background-color: var(--pact-canvas);
+    color: var(--pact-ink);
+    font-family: var(--font-sans), -apple-system, BlinkMacSystemFont, sans-serif;
+    overflow-x: hidden;
+  }
+}
+
+.font-editorial {
+  font-family: var(--font-serif), Georgia, serif;
+}
+
+.font-mono-num {
+  font-family: var(--font-mono), ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.pact-card {
+  background-color: var(--pact-surface);
+  border: 1px solid var(--pact-border);
+  border-radius: 16px;
+}
+
+.pact-card-muted {
+  background-color: var(--pact-surface-muted);
+  border: 1px solid var(--pact-border);
+  border-radius: 16px;
+}
+
+.safe-bottom {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.safe-top {
+  padding-top: max(0.75rem, env(safe-area-inset-top));
+}
+
+/* Subtle architectural scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #D6D2C7;
+  border-radius: 999px;
+}
