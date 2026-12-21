@@ -12,6 +12,7 @@ import {
   parseCsvToTransactions,
 } from './finance';
 import { createEmptyPactState, shiftCycleKey } from './seed';
+import { parseMpesaSms } from './mpesa';
 import type {
   CooldownItem,
   DebtItem,
@@ -291,5 +292,23 @@ describe('Pact financial engine', () => {
     const cash = computeCashSummary(txs, [], empty.settings);
     expect(cash.totalInflows).toBe(50000);
     expect(cash.totalOutflows).toBe(2033);
+  });
+
+  it('parses Safaricom M-Pesa sent and received SMS messages accurately', () => {
+    const sent = parseMpesaSms(
+      'SL92K8ABCD Confirmed. Ksh1,500.00 sent to NAIVAS SUPERMARKET on 21/12/26 at 4:15 PM. New M-PESA balance is Ksh3,467.00. Transaction cost, Ksh33.00.'
+    );
+    expect(sent?.kind).toBe('outflow');
+    expect(sent?.title).toBe('NAIVAS SUPERMARKET');
+    expect(sent?.amount).toBe(1533);
+    expect(sent?.fee).toBe(33);
+    expect(sent?.reference).toBe('SL92K8ABCD');
+
+    const received = parseMpesaSms(
+      'SL93M4XYZZ Confirmed. You have received Ksh10,000.00 from NICK OCHIENG on 21/12/26 at 5:02 PM. New M-PESA balance is Ksh13,467.00.'
+    );
+    expect(received?.kind).toBe('inflow');
+    expect(received?.amount).toBe(10000);
+    expect(received?.title).toBe('From NICK OCHIENG');
   });
 });

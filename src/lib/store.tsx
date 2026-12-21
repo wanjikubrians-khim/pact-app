@@ -3,7 +3,12 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from './supabase/client';
-import { createDefaultWallets, createEmptyPactState, shiftCycleKey } from './seed';
+import {
+  createDefaultMpesaSubAccounts,
+  createDefaultWallets,
+  createEmptyPactState,
+  shiftCycleKey,
+} from './seed';
 import type {
   CooldownItem,
   DebtItem,
@@ -97,10 +102,17 @@ function makeId(prefix: string): string {
 function normalizeState(raw: Partial<PactState> | null | undefined): PactState {
   const empty = createEmptyPactState();
   if (!raw || typeof raw !== 'object') return empty;
+  const wallets =
+    Array.isArray(raw.wallets) && raw.wallets.length > 0
+      ? raw.wallets.map((w) =>
+          w.type === 'mpesa' && (!Array.isArray(w.subAccounts) || w.subAccounts.length === 0)
+            ? { ...w, subAccounts: createDefaultMpesaSubAccounts() }
+            : w
+        )
+      : createDefaultWallets();
   return {
     settings: { ...empty.settings, ...(raw.settings ?? {}) },
-    wallets:
-      Array.isArray(raw.wallets) && raw.wallets.length > 0 ? raw.wallets : createDefaultWallets(),
+    wallets,
     transactions: Array.isArray(raw.transactions) ? raw.transactions : [],
     resetPlan: raw.resetPlan ?? empty.resetPlan,
     debts: Array.isArray(raw.debts) ? raw.debts : [],

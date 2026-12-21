@@ -2,11 +2,19 @@ export type TransactionKind = 'inflow' | 'outflow' | 'transfer';
 
 export type WalletType = 'mpesa' | 'cash' | 'bank' | 'mmf' | 'other';
 
+export interface WalletSubAccount {
+  id: string;
+  name: string;
+  kind: 'savings' | 'loan';
+  balance: number;
+}
+
 export interface Wallet {
   id: string;
   name: string;
   type: WalletType;
   openingBalance: number;
+  subAccounts?: WalletSubAccount[];
 }
 
 export type TransactionClassification =

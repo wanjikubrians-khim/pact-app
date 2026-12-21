@@ -10,6 +10,7 @@ import {
   Check,
   CreditCard,
   Layers,
+  MessageSquareText,
   Plus,
   SlidersHorizontal,
   Smartphone,
@@ -25,9 +26,10 @@ import {
   computeWalletBalances,
   formatCurrency,
 } from '@/lib/finance';
+import { parseMpesaSms } from '@/lib/mpesa';
 import { usePact } from '@/lib/store';
 import { useFeedback } from '@/components/ui/FeedbackProvider';
-import type { NavTab, TransactionKind, Wallet, WalletType } from '@/lib/types';
+import type { NavTab, TransactionKind, Wallet, WalletSubAccount, WalletType } from '@/lib/types';
 
 interface PulseViewProps {
   onNavigate: (tab: NavTab) => void;
@@ -60,6 +62,7 @@ export function PulseView({ onNavigate, onOpenWalletLedger, onOpenQuickLog }: Pu
     addWallet,
     updateWallet,
     deleteWallet,
+    addTransaction,
   } = usePact();
   const { toast, confirm } = useFeedback();
   const { currency, daysLeftInCycle, activeCycle, hideBalances } = state.settings;
@@ -90,6 +93,15 @@ export function PulseView({ onNavigate, onOpenWalletLedger, onOpenQuickLog }: Pu
   const [wType, setWType] = useState<WalletType>('bank');
   const [wOpening, setWOpening] = useState('');
 
+  // M-Pesa sub-account & SMS paste state
+  const [editingSubId, setEditingSubId] = useState<string | null>(null);
+  const [subBalanceInput, setSubBalanceInput] = useState('');
+  const [addingSub, setAddingSub] = useState(false);
+  const [newSubName, setNewSubName] = useState('');
+  const [newSubKind, setNewSubKind] = useState<'savings' | 'loan'>('savings');
+  const [smsOpen, setSmsOpen] = useState(false);
+  const [smsText, setSmsText] = useState('');
+
   const mask = (amount: number, compact = false) =>
     hideBalances ? `${currency} •••••` : formatCurrency(amount, currency, compact);
 
@@ -107,6 +119,10 @@ export function PulseView({ onNavigate, onOpenWalletLedger, onOpenQuickLog }: Pu
   const openInspectWallet = (wallet: Wallet) => {
     setEditingWallet(wallet);
     setWalletEditMode(false);
+    setEditingSubId(null);
+    setAddingSub(false);
+    setSmsOpen(false);
+    setSmsText('');
     setWName(wallet.name);
     setWType(wallet.type);
     setWOpening(String(wallet.openingBalance));
@@ -485,16 +501,86 @@ export function PulseView({ onNavigate, onOpenWalletLedger, onOpenQuickLog }: Pu
               .slice(0, 6)
           : [];
 
+        const fulizaDebt = state.debts.find(
+          (d) => d.status === 'active' && d.creditor.toLowerCase().includes('fuliza')
+        );
+        const fulizaRemaining = fulizaDebt
+          ? Math.max(0, fulizaDebt.principal - fulizaDebt.paidAmount)
+          : null;
+
+        const handleSaveSubBalance = (sub: WalletSubAccount) => {
+          if (!liveWallet) return;
+          const nextVal = Math.max(0, Number(subBalanceInput) || 0);
+          const nextSubs = (liveWallet.subAccounts ?? []).map((s) =>
+            s.id === sub.id ? { ...s, balance: nextVal } : s
+          );
+          updateWallet(liveWallet.id, { subAccounts: nextSubs });
+          toast({
+            title: `${sub.name} updated`,
+            description: formatCurrency(nextVal, currency),
+            tone: 'success',
+          });
+          setEditingSubId(null);
+        };
+
+        const handleAddSubAccount = (e: React.FormEvent) => {
+          e.preventDefault();
+          if (!liveWallet || !newSubName.trim()) return;
+          const nextSub: WalletSubAccount = {
+            id: `sub-${Date.now()}`,
+            name: newSubName.trim(),
+            kind: newSubKind,
+            balance: 0,
+          };
+          updateWallet(liveWallet.id, {
+            subAccounts: [...(liveWallet.subAccounts ?? []), nextSub],
+          });
+          toast({ title: 'Service added', description: nextSub.name, tone: 'success' });
+          setNewSubName('');
+          setAddingSub(false);
+        };
+
+        const handleImportSms = () => {
+          if (!liveWallet) return;
+          const parsed = parseMpesaSms(smsText);
+          if (!parsed || parsed.amount <= 0) {
+            toast({
+              title: 'Could not read M-Pesa SMS',
+              description: 'Paste the full Safaricom confirmation text.',
+              tone: 'error',
+            });
+            return;
+          }
+          addTransaction({
+            cycleKey: activeCycle,
+            kind: parsed.kind,
+            title: parsed.title,
+            amount: parsed.amount,
+            classification: parsed.classification,
+            status: parsed.kind === 'inflow' ? 'confirmed' : 'paid',
+            occurredOn: new Date().toISOString().slice(0, 10),
+            walletId: liveWallet.id,
+            notes: parsed.notes,
+          });
+          toast({
+            title: 'M-Pesa SMS logged',
+            description: `${parsed.title} · ${formatCurrency(parsed.amount, currency)}`,
+            tone: 'success',
+          });
+          setSmsText('');
+          setSmsOpen(false);
+        };
+
         return (
           <div
-            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/50 backdrop-blur-[3px] sm:p-4"
+            className="fixed inset-0 z-50 flex items-start sm:items-center justify-center bg-slate-950/50 backdrop-blur-[3px] pt-12 px-3 pb-4 sm:p-4 overflow-y-auto"
             role="dialog"
             aria-modal="true"
             aria-label={liveWallet ? liveWallet.name : 'Add Wallet'}
             onClick={() => setWalletSheetOpen(false)}
           >
             <div
-              className="w-full sm:max-w-md max-h-[88dvh] bg-[#F2F4F7] rounded-t-[28px] sm:rounded-[28px] overflow-hidden flex flex-col shadow-2xl animate-pact-in"
+              className="w-full sm:max-w-md max-h-[84dvh] bg-[#F2F4F7] rounded-[28px] overflow-hidden flex flex-col shadow-2xl animate-pact-in"
               onClick={(e) => e.stopPropagation()}
             >
               {/* Header */}
@@ -594,6 +680,170 @@ export function PulseView({ onNavigate, onOpenWalletLedger, onOpenQuickLog }: Pu
                         <span className="text-xs font-semibold text-slate-700">Move</span>
                       </button>
                     </div>
+
+                    {/* M-Pesa Ecosystem Sub-Accounts (M-Shwari, Ziidi, KCB, Fuliza + Add) */}
+                    {liveWallet.type === 'mpesa' && (
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between px-1">
+                          <p className="text-xs font-semibold text-slate-500">M-Pesa Services</p>
+                          <div className="flex items-center gap-3">
+                            <button
+                              type="button"
+                              onClick={() => setSmsOpen((v) => !v)}
+                              className="text-xs font-semibold text-slate-600 inline-flex items-center gap-1"
+                            >
+                              <MessageSquareText className="w-3.5 h-3.5" />
+                              Paste SMS
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setAddingSub((v) => !v)}
+                              className="text-xs font-semibold text-emerald-600 inline-flex items-center gap-0.5"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                              Add
+                            </button>
+                          </div>
+                        </div>
+
+                        {smsOpen && (
+                          <div className="bg-white rounded-[20px] border border-slate-200/70 p-3.5 space-y-2.5">
+                            <textarea
+                              rows={3}
+                              placeholder="Paste Safaricom M-Pesa confirmation SMS here..."
+                              value={smsText}
+                              onChange={(e) => setSmsText(e.target.value)}
+                              className="w-full px-3 py-2 text-xs bg-slate-50 rounded-xl focus:outline-none resize-none"
+                            />
+                            <div className="flex justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setSmsOpen(false)}
+                                className="px-3 py-1.5 text-xs text-slate-500"
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                onClick={handleImportSms}
+                                className="px-3.5 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold"
+                              >
+                                Auto-Log SMS
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        {addingSub && (
+                          <form
+                            onSubmit={handleAddSubAccount}
+                            className="bg-white rounded-[20px] border border-slate-200/70 p-3.5 flex items-center gap-2"
+                          >
+                            <input
+                              type="text"
+                              required
+                              placeholder="e.g. Pochi, Hustler Fund, Mali"
+                              value={newSubName}
+                              onChange={(e) => setNewSubName(e.target.value)}
+                              className="flex-1 px-3 py-2 text-xs bg-slate-50 rounded-xl focus:outline-none"
+                            />
+                            <select
+                              value={newSubKind}
+                              onChange={(e) => setNewSubKind(e.target.value as 'savings' | 'loan')}
+                              className="px-2.5 py-2 text-xs bg-slate-50 rounded-xl"
+                            >
+                              <option value="savings">Savings</option>
+                              <option value="loan">Loan</option>
+                            </select>
+                            <button
+                              type="submit"
+                              className="px-3 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold"
+                            >
+                              Add
+                            </button>
+                          </form>
+                        )}
+
+                        <div className="grid grid-cols-2 gap-2.5">
+                          {(liveWallet.subAccounts ?? []).map((sub) => {
+                            const isFuliza = sub.name.toLowerCase().includes('fuliza');
+                            const displayBal =
+                              isFuliza && fulizaRemaining !== null ? fulizaRemaining : sub.balance;
+                            const isEditing = editingSubId === sub.id;
+
+                            return (
+                              <div
+                                key={sub.id}
+                                className="bg-white rounded-[20px] border border-slate-200/70 p-3.5 shadow-xs"
+                              >
+                                <div className="flex items-center justify-between gap-1">
+                                  <span className="text-xs font-semibold text-slate-800 truncate">
+                                    {sub.name}
+                                  </span>
+                                  <span
+                                    className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${
+                                      sub.kind === 'loan'
+                                        ? 'bg-rose-50 text-rose-600'
+                                        : 'bg-emerald-50 text-emerald-700'
+                                    }`}
+                                  >
+                                    {sub.kind === 'loan' ? 'Loan' : 'Save'}
+                                  </span>
+                                </div>
+
+                                {isEditing ? (
+                                  <div className="mt-2 flex items-center gap-1">
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      value={subBalanceInput}
+                                      onChange={(e) => setSubBalanceInput(e.target.value)}
+                                      className="w-full px-2 py-1 text-xs font-mono-num bg-slate-50 border border-slate-200 rounded-lg"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => handleSaveSubBalance(sub)}
+                                      className="px-2 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-semibold"
+                                    >
+                                      OK
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (isFuliza && fulizaRemaining !== null) {
+                                        setWalletSheetOpen(false);
+                                        onNavigate('debt');
+                                        return;
+                                      }
+                                      setEditingSubId(sub.id);
+                                      setSubBalanceInput(String(displayBal));
+                                    }}
+                                    className="w-full text-left mt-2"
+                                  >
+                                    <p
+                                      className={`font-mono-num text-sm font-bold ${
+                                        sub.kind === 'loan' && displayBal > 0
+                                          ? 'text-rose-600'
+                                          : 'text-slate-900'
+                                      }`}
+                                    >
+                                      {mask(displayBal, true)}
+                                    </p>
+                                    <p className="text-[10px] text-slate-400 mt-0.5">
+                                      {isFuliza && fulizaRemaining !== null
+                                        ? 'Tap to pay in Debts'
+                                        : 'Tap to update'}
+                                    </p>
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
 
                     {/* Wallet Activity */}
                     <div className="space-y-2">
