@@ -25,6 +25,7 @@ import {
   computeResetSummary,
   computeWalletBalances,
   formatCurrency,
+  makeSubEndpointId,
   parseSubEndpointId,
   resolveEndpointName,
 } from '@/lib/finance';
@@ -36,7 +37,7 @@ import type { NavTab, TransactionKind, Wallet, WalletSubAccount, WalletType } fr
 interface PulseViewProps {
   onNavigate: (tab: NavTab) => void;
   onOpenWalletLedger: (walletId: string) => void;
-  onOpenQuickLog: (kind?: TransactionKind, walletId?: string) => void;
+  onOpenQuickLog: (kind?: TransactionKind, walletId?: string, toWalletId?: string) => void;
 }
 
 function getGreeting(): string {
@@ -827,12 +828,30 @@ export function PulseView({ onNavigate, onOpenWalletLedger, onOpenQuickLog }: Pu
                             const liveSubBal = walletMetrics?.subBalances[sub.id] ?? sub.balance;
                             const displayBal =
                               isFuliza && fulizaRemaining !== null ? fulizaRemaining : liveSubBal;
-                            const isEditing = editingSubId === sub.id;
+                            const isSelected = editingSubId === sub.id;
 
                             return (
-                              <div
+                              <button
                                 key={sub.id}
-                                className="bg-white rounded-[20px] border border-slate-200/70 p-3.5 shadow-xs"
+                                type="button"
+                                onClick={() => {
+                                  if (isFuliza && fulizaRemaining !== null) {
+                                    setWalletSheetOpen(false);
+                                    onNavigate('debt');
+                                    return;
+                                  }
+                                  if (isSelected) {
+                                    setEditingSubId(null);
+                                  } else {
+                                    setEditingSubId(sub.id);
+                                    setSubBalanceInput(String(sub.balance));
+                                  }
+                                }}
+                                className={`text-left bg-white rounded-[20px] border p-3.5 shadow-xs transition-all active:scale-[0.98] ${
+                                  isSelected
+                                    ? 'border-slate-900 ring-1 ring-slate-900'
+                                    : 'border-slate-200/70'
+                                }`}
                               >
                                 <div className="flex items-center justify-between gap-1">
                                   <span className="text-xs font-semibold text-slate-800 truncate">
@@ -853,70 +872,118 @@ export function PulseView({ onNavigate, onOpenWalletLedger, onOpenQuickLog }: Pu
                                   </span>
                                 </div>
 
-                                {isEditing ? (
-                                  <div className="mt-2 space-y-1.5">
-                                    <input
-                                      type="number"
-                                      min="0"
-                                      value={subBalanceInput}
-                                      onChange={(e) => setSubBalanceInput(e.target.value)}
-                                      className="w-full px-2.5 py-1.5 text-xs font-mono-num bg-slate-50 border border-slate-200 rounded-lg"
-                                    />
-                                    <div className="flex items-center justify-between gap-1">
-                                      {!CORE_SUB_IDS.has(sub.id) ? (
-                                        <button
-                                          type="button"
-                                          onClick={() => handleDeleteSubAccount(sub.id)}
-                                          className="text-[11px] font-medium text-rose-500 px-1"
-                                        >
-                                          Remove
-                                        </button>
-                                      ) : (
-                                        <span className="text-[10px] text-slate-400 px-1">Core</span>
-                                      )}
-                                      <button
-                                        type="button"
-                                        onClick={() => handleSaveSubBalance(sub)}
-                                        className="px-3 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-semibold"
-                                      >
-                                        Save
-                                      </button>
-                                    </div>
-                                  </div>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      if (isFuliza && fulizaRemaining !== null) {
-                                        setWalletSheetOpen(false);
-                                        onNavigate('debt');
-                                        return;
-                                      }
-                                      setEditingSubId(sub.id);
-                                      setSubBalanceInput(String(displayBal));
-                                    }}
-                                    className="w-full text-left mt-2"
-                                  >
-                                    <p
-                                      className={`font-mono-num text-sm font-bold ${
-                                        sub.kind === 'loan' && displayBal > 0
-                                          ? 'text-rose-600'
-                                          : 'text-slate-900'
-                                      }`}
-                                    >
-                                      {mask(displayBal, true)}
-                                    </p>
-                                    <p className="text-[10px] text-slate-400 mt-0.5">
-                                      {isFuliza && fulizaRemaining !== null
-                                        ? 'Tap to pay in Debts'
-                                        : 'Tap to update'}
-                                    </p>
-                                  </button>
-                                )}
-                              </div>
+                                <p
+                                  className={`font-mono-num text-sm font-bold mt-2 ${
+                                    sub.kind === 'loan' && displayBal > 0
+                                      ? 'text-rose-600'
+                                      : 'text-slate-900'
+                                  }`}
+                                >
+                                  {mask(displayBal, true)}
+                                </p>
+                                <p className="text-[10px] text-slate-400 mt-0.5">
+                                  {isFuliza && fulizaRemaining !== null
+                                    ? 'Pay in Debts'
+                                    : isSelected
+                                      ? 'Selected'
+                                      : 'Tap to manage'}
+                                </p>
+                              </button>
                             );
                           })}
                         </div>
+
+                        {/* Spacious Full-Width Action Panel for Selected Sub-Account */}
+                        {editingSubId && (() => {
+                          const activeSub = (liveWallet.subAccounts ?? []).find(
+                            (s) => s.id === editingSubId
+                          );
+                          if (!activeSub) return null;
+                          const subEp = makeSubEndpointId(liveWallet.id, activeSub.id);
+                          const liveSubBal =
+                            walletMetrics?.subBalances[activeSub.id] ?? activeSub.balance;
+
+                          return (
+                            <div className="bg-white rounded-[22px] border border-slate-200/80 p-4 space-y-3.5 shadow-xs animate-pact-in">
+                              <div className="flex items-center justify-between">
+                                <div>
+                                  <p className="text-sm font-bold text-slate-900">
+                                    {activeSub.name}
+                                  </p>
+                                  <p className="text-xs font-mono-num text-slate-500 mt-0.5">
+                                    Balance: {mask(liveSubBal)}
+                                  </p>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingSubId(null)}
+                                  className="h-7 w-7 rounded-full bg-slate-100 flex items-center justify-center text-slate-500"
+                                  aria-label="Close panel"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+
+                              {activeSub.kind !== 'loan' && (
+                                <div className="grid grid-cols-2 gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setWalletSheetOpen(false);
+                                      onOpenQuickLog('transfer', liveWallet.id, subEp);
+                                    }}
+                                    className="py-2.5 px-3 rounded-xl bg-emerald-50 text-emerald-700 text-xs font-semibold hover:bg-emerald-100 transition-colors"
+                                  >
+                                    Deposit to {activeSub.name}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setWalletSheetOpen(false);
+                                      onOpenQuickLog('transfer', subEp, liveWallet.id);
+                                    }}
+                                    className="py-2.5 px-3 rounded-xl bg-slate-100 text-slate-800 text-xs font-semibold hover:bg-slate-200/80 transition-colors"
+                                  >
+                                    Withdraw to Main
+                                  </button>
+                                </div>
+                              )}
+
+                              <div className="pt-2 border-t border-slate-100 space-y-2">
+                                <label className="block text-[11px] font-medium text-slate-400">
+                                  Starting / Reconciled Balance ({currency})
+                                </label>
+                                <div className="flex items-center gap-2">
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    step="0.01"
+                                    value={subBalanceInput}
+                                    onChange={(e) => setSubBalanceInput(e.target.value)}
+                                    className="flex-1 px-3 py-2 text-sm font-mono-num bg-slate-50 rounded-xl focus:outline-none"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSaveSubBalance(activeSub)}
+                                    className="px-4 py-2 rounded-xl bg-[#0B0F17] text-white text-xs font-semibold"
+                                  >
+                                    Save
+                                  </button>
+                                </div>
+                              </div>
+
+                              {!CORE_SUB_IDS.has(activeSub.id) && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteSubAccount(activeSub.id)}
+                                  className="w-full py-2 text-xs font-semibold text-rose-600"
+                                >
+                                  Remove {activeSub.name}
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </div>
                     )}
 

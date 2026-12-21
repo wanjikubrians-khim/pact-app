@@ -17,6 +17,7 @@ interface QuickLogModalProps {
   onClose: () => void;
   initialKind?: TransactionKind;
   initialWalletId?: string;
+  initialToWalletId?: string;
 }
 
 const OUTFLOW_CLASSES: { value: TransactionClassification; label: string }[] = [
@@ -40,6 +41,7 @@ export function QuickLogModal({
   onClose,
   initialKind = 'outflow',
   initialWalletId,
+  initialToWalletId,
 }: QuickLogModalProps) {
   const { state, addTransaction } = usePact();
   const { toast } = useFeedback();
@@ -69,12 +71,13 @@ export function QuickLogModal({
     const parentMpesa = state.wallets.find((w) => w.id === nextFrom && w.type === 'mpesa');
     const firstMpesaSub = parentMpesa?.subAccounts?.find((s) => s.kind !== 'loan');
     const nextTo =
-      initialKind === 'transfer' && parentMpesa && firstMpesaSub
+      initialToWalletId ??
+      (initialKind === 'transfer' && parentMpesa && firstMpesaSub
         ? makeSubEndpointId(parentMpesa.id, firstMpesaSub.id)
-        : state.wallets.find((w) => w.id !== nextFrom)?.id ?? state.wallets[0]?.id ?? 'w-cash';
+        : state.wallets.find((w) => w.id !== nextFrom)?.id ?? state.wallets[0]?.id ?? 'w-cash');
     setWalletId(nextFrom);
     setToWalletId(nextTo);
-  }, [open, initialKind, initialWalletId, state.wallets]);
+  }, [open, initialKind, initialWalletId, initialToWalletId, state.wallets]);
 
   if (!open) return null;
 

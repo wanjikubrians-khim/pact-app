@@ -48,11 +48,17 @@ export function PactShell() {
   const [quickLogOpen, setQuickLogOpen] = useState(false);
   const [quickLogKind, setQuickLogKind] = useState<TransactionKind>('outflow');
   const [quickLogWalletId, setQuickLogWalletId] = useState<string | undefined>(undefined);
+  const [quickLogToWalletId, setQuickLogToWalletId] = useState<string | undefined>(undefined);
   const [accountOpen, setAccountOpen] = useState(false);
 
-  const openQuickLog = (kind: TransactionKind = 'outflow', walletId?: string) => {
+  const openQuickLog = (
+    kind: TransactionKind = 'outflow',
+    walletId?: string,
+    toWalletId?: string
+  ) => {
     setQuickLogKind(kind);
     setQuickLogWalletId(walletId);
+    setQuickLogToWalletId(toWalletId);
     setQuickLogOpen(true);
   };
 
@@ -241,7 +247,9 @@ export function PactShell() {
                 setLedgerWalletFilter(walletId);
                 setActiveTab('ledger');
               }}
-              onOpenQuickLog={(kind, walletId) => openQuickLog(kind, walletId)}
+              onOpenQuickLog={(kind, walletId, toWalletId) =>
+                openQuickLog(kind, walletId, toWalletId)
+              }
             />
           )}
           {activeTab === 'ledger' && (
@@ -297,6 +305,7 @@ export function PactShell() {
         open={quickLogOpen}
         initialKind={quickLogKind}
         initialWalletId={quickLogWalletId}
+        initialToWalletId={quickLogToWalletId}
         onClose={() => setQuickLogOpen(false)}
       />
       <AccountModal open={accountOpen} onClose={() => setAccountOpen(false)} />
