@@ -62,10 +62,11 @@ interface PactContextValue {
   executeResetPlan: () => void;
   // Debts
   addDebt: (debt: Omit<DebtItem, 'id'>) => void;
-  logDebtPayment: (debtId: string, amount: number, walletId?: string) => void;
+  logDebtPayment: (debtId: string, amount: number, walletId?: string, occurredOn?: string) => void;
   logBatchDebtPayments: (
     payments: { debtId: string; amount: number }[],
-    walletId?: string
+    walletId?: string,
+    occurredOn?: string
   ) => void;
   deleteDebt: (debtId: string) => void;
   // Vision Board
@@ -458,50 +459,53 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
     }));
   }, []);
 
-  const logDebtPayment = useCallback((debtId: string, amount: number, walletId?: string) => {
-    if (amount <= 0) return;
-    setState((prev) => {
-      const target = prev.debts.find((d) => d.id === debtId);
-      if (!target) return prev;
+  const logDebtPayment = useCallback(
+    (debtId: string, amount: number, walletId?: string, occurredOn?: string) => {
+      if (amount <= 0) return;
+      setState((prev) => {
+        const target = prev.debts.find((d) => d.id === debtId);
+        if (!target) return prev;
 
-      const nextPaid = Math.min(target.principal, Number((target.paidAmount + amount).toFixed(2)));
-      const cleared = nextPaid >= target.principal - 0.01;
+        const nextPaid = Math.min(target.principal, Number((target.paidAmount + amount).toFixed(2)));
+        const cleared = nextPaid >= target.principal - 0.01;
 
-      const updatedDebts = prev.debts.map((d) =>
-        d.id === debtId
-          ? { ...d, paidAmount: nextPaid, status: cleared ? ('cleared' as const) : ('active' as const) }
-          : d
-      );
+        const updatedDebts = prev.debts.map((d) =>
+          d.id === debtId
+            ? { ...d, paidAmount: nextPaid, status: cleared ? ('cleared' as const) : ('active' as const) }
+            : d
+        );
 
-      const paymentTx: Transaction = {
-        id: makeId('tx'),
-        cycleKey: prev.settings.activeCycle,
-        kind: 'outflow',
-        title: `Debt Payment — ${target.creditor}`,
-        amount,
-        classification: 'debt_repayment',
-        status: 'paid',
-        occurredOn: new Date().toISOString().slice(0, 10),
-        walletId: walletId ?? prev.wallets[0]?.id,
-        notes: cleared ? 'Facility cleared in full.' : 'Partial debt reduction.',
-      };
+        const paymentTx: Transaction = {
+          id: makeId('tx'),
+          cycleKey: prev.settings.activeCycle,
+          kind: 'outflow',
+          title: `Debt Payment — ${target.creditor}`,
+          amount,
+          classification: 'debt_repayment',
+          status: 'paid',
+          occurredOn: occurredOn || new Date().toISOString().slice(0, 10),
+          walletId: walletId ?? prev.wallets[0]?.id,
+          notes: cleared ? 'Facility cleared in full.' : 'Partial debt reduction.',
+        };
 
-      return {
-        ...prev,
-        debts: updatedDebts,
-        transactions: [paymentTx, ...prev.transactions],
-      };
-    });
-  }, []);
+        return {
+          ...prev,
+          debts: updatedDebts,
+          transactions: [paymentTx, ...prev.transactions],
+        };
+      });
+    },
+    []
+  );
 
   const logBatchDebtPayments = useCallback(
-    (payments: { debtId: string; amount: number }[], walletId?: string) => {
+    (payments: { debtId: string; amount: number }[], walletId?: string, occurredOn?: string) => {
       const valid = payments.filter((p) => p.amount > 0);
       if (valid.length === 0) return;
 
       setState((prev) => {
         const payMap = new Map(valid.map((p) => [p.debtId, p.amount]));
-        const today = new Date().toISOString().slice(0, 10);
+        const payDate = occurredOn || new Date().toISOString().slice(0, 10);
         const sourceWallet = walletId ?? prev.wallets[0]?.id;
         const newTxs: Transaction[] = [];
 
@@ -523,7 +527,7 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
             amount: applied,
             classification: 'debt_repayment',
             status: 'paid',
-            occurredOn: today,
+            occurredOn: payDate,
             walletId: sourceWallet,
             notes: cleared ? 'Batch wipeout — cleared in full.' : 'Batch debt payment.',
           });
