@@ -38,6 +38,7 @@ export function createEmptyPactState(): PactState {
       activeCycle: cycleKey,
       daysLeftInCycle: getRemainingDaysInMonth(),
       synkBridgeEnabled: false,
+      hideBalances: false,
     },
     transactions: [],
     resetPlan: {

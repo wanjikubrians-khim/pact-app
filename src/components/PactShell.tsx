@@ -9,6 +9,8 @@ import {
   CloudOff,
   Compass,
   CreditCard,
+  Eye,
+  EyeOff,
   Layers,
   Plus,
   ReceiptText,
@@ -32,7 +34,7 @@ import { QuickLogModal } from './QuickLogModal';
 import { AccountModal } from './AccountModal';
 
 const NAV_ITEMS: { id: NavTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-  { id: 'pulse', label: 'Pulse', icon: Activity },
+  { id: 'pulse', label: 'Home', icon: Activity },
   { id: 'ledger', label: 'Ledger', icon: ReceiptText },
   { id: 'reset', label: 'Reset', icon: Layers },
   { id: 'debt', label: 'Debt', icon: CreditCard },
@@ -40,7 +42,7 @@ const NAV_ITEMS: { id: NavTab; label: string; icon: React.ComponentType<{ classN
 ];
 
 export function PactShell() {
-  const { state, user, cloudSyncStatus, shiftActiveCycle } = usePact();
+  const { state, user, cloudSyncStatus, shiftActiveCycle, updateSettings } = usePact();
   const [activeTab, setActiveTab] = useState<NavTab>('pulse');
   const [quickLogOpen, setQuickLogOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
@@ -51,12 +53,13 @@ export function PactShell() {
   const discipline = computeDisciplineScore(cash, reset, debt, state.pacts, state.cooldowns);
   const cycleLabel = formatCycleLabel(state.settings.activeCycle);
 
+  const userInitial = (user?.email?.[0] ?? '').toUpperCase();
+
   return (
-    <div className="min-h-dvh flex flex-col lg:flex-row bg-[#F3F5F8] text-slate-900">
+    <div className="min-h-dvh flex flex-col lg:flex-row bg-[#F2F4F7] text-slate-900">
       {/* Desktop Left Sidebar */}
       <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 border-r border-slate-200/80 bg-white px-4 py-6 justify-between">
         <div className="space-y-6">
-          {/* Brand */}
           <div className="px-2 flex items-center justify-between">
             <div className="flex items-center gap-3">
               <div className="h-9 w-9 rounded-xl bg-[#0B0F17] flex items-center justify-center shadow-sm">
@@ -78,7 +81,6 @@ export function PactShell() {
             )}
           </div>
 
-          {/* Primary Action */}
           <button
             type="button"
             onClick={() => setQuickLogOpen(true)}
@@ -88,7 +90,6 @@ export function PactShell() {
             Record Movement
           </button>
 
-          {/* Month Cycle Switcher */}
           <div className="flex items-center justify-between px-2 py-1.5 rounded-xl bg-slate-50 border border-slate-200/80">
             <button
               type="button"
@@ -109,7 +110,6 @@ export function PactShell() {
             </button>
           </div>
 
-          {/* Navigation */}
           <nav className="space-y-1" aria-label="Primary navigation">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
@@ -133,18 +133,17 @@ export function PactShell() {
           </nav>
         </div>
 
-        {/* Account & Sync Pill */}
         <button
           type="button"
           onClick={() => setAccountOpen(true)}
           className="w-full p-3 rounded-2xl bg-slate-50 border border-slate-200/80 hover:border-slate-300 flex items-center gap-3 text-left transition-colors"
         >
-          <div className="h-9 w-9 rounded-full bg-white border border-slate-200 flex items-center justify-center shrink-0">
-            <User className="w-4 h-4 text-slate-600" />
+          <div className="h-9 w-9 rounded-full bg-[#0B0F17] text-white flex items-center justify-center shrink-0 text-xs font-bold">
+            {userInitial || <User className="w-4 h-4" />}
           </div>
           <div className="min-w-0 flex-1">
             <p className="text-xs font-semibold text-slate-900 truncate">
-              {user ? user.email : 'Local Mode'}
+              {user ? user.email : 'Settings & Sign In'}
             </p>
             <p className="text-[10px] font-medium text-slate-500 flex items-center gap-1 mt-0.5">
               {cloudSyncStatus === 'synced' ? (
@@ -160,7 +159,7 @@ export function PactShell() {
               ) : (
                 <>
                   <CloudOff className="w-3 h-3 text-slate-400" />
-                  <span>{state.settings.currency} · Offline ready</span>
+                  <span>{state.settings.currency} · Local</span>
                 </>
               )}
             </p>
@@ -168,58 +167,61 @@ export function PactShell() {
         </button>
       </aside>
 
-      {/* Mobile Top Bar */}
-      <header className="lg:hidden sticky top-0 z-30 pact-glass border-b border-slate-200/70 safe-top">
+      {/* Mobile Clean iOS Header */}
+      <header className="lg:hidden sticky top-0 z-30 bg-[#F2F4F7]/85 backdrop-blur-xl safe-top">
         <div className="px-4 h-14 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5">
-            <div className="h-8 w-8 rounded-xl bg-[#0B0F17] flex items-center justify-center">
-              <span className="text-sm font-extrabold text-white">P</span>
-            </div>
-            <div className="flex items-center gap-1 bg-slate-100 rounded-full px-1.5 py-0.5">
-              <button
-                type="button"
-                onClick={() => shiftActiveCycle(-1)}
-                className="p-0.5 text-slate-500"
-                aria-label="Previous month"
-              >
-                <ChevronLeft className="w-3.5 h-3.5" />
-              </button>
-              <span className="text-[11px] font-semibold text-slate-800 px-1">{cycleLabel}</span>
-              <button
-                type="button"
-                onClick={() => shiftActiveCycle(1)}
-                className="p-0.5 text-slate-500"
-                aria-label="Next month"
-              >
-                <ChevronRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
+          {/* Month Pill */}
+          <div className="inline-flex items-center gap-1 bg-white rounded-full px-2 py-1 shadow-[0_1px_3px_rgba(15,23,42,0.06)] border border-slate-200/70">
+            <button
+              type="button"
+              onClick={() => shiftActiveCycle(-1)}
+              className="h-7 w-7 rounded-full flex items-center justify-center text-slate-500 active:bg-slate-100"
+              aria-label="Previous month"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <span className="text-xs font-bold tracking-tight text-slate-900 px-1.5">
+              {cycleLabel}
+            </span>
+            <button
+              type="button"
+              onClick={() => shiftActiveCycle(1)}
+              className="h-7 w-7 rounded-full flex items-center justify-center text-slate-500 active:bg-slate-100"
+              aria-label="Next month"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
           </div>
 
+          {/* Right Controls: Privacy Mask + Avatar */}
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setQuickLogOpen(true)}
-              className="h-8 px-3.5 rounded-full bg-slate-900 text-white text-xs font-semibold inline-flex items-center gap-1 active:scale-95 transition-transform"
+              onClick={() => updateSettings({ hideBalances: !state.settings.hideBalances })}
+              className="h-9 w-9 rounded-full bg-white border border-slate-200/70 shadow-[0_1px_3px_rgba(15,23,42,0.06)] flex items-center justify-center text-slate-600 active:scale-95 transition-transform"
+              aria-label={state.settings.hideBalances ? 'Show balances' : 'Hide balances'}
             >
-              <Plus className="w-3.5 h-3.5" />
-              Log
+              {state.settings.hideBalances ? (
+                <EyeOff className="w-4 h-4 text-slate-900" />
+              ) : (
+                <Eye className="w-4 h-4" />
+              )}
             </button>
             <button
               type="button"
               onClick={() => setAccountOpen(true)}
-              className="h-8 w-8 rounded-full bg-white border border-slate-200 flex items-center justify-center text-slate-600"
-              aria-label="Account and Preferences"
+              className="h-9 w-9 rounded-full bg-[#0B0F17] text-white shadow-[0_2px_8px_rgba(11,15,23,0.22)] flex items-center justify-center text-xs font-bold active:scale-95 transition-transform"
+              aria-label="Settings and Account"
             >
-              <User className="w-4 h-4" />
+              {userInitial || <User className="w-4 h-4" />}
             </button>
           </div>
         </div>
       </header>
 
       {/* Main Content Stage */}
-      <main className="flex-1 lg:pl-64 pb-28 lg:pb-12">
-        <div key={activeTab} className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-6 animate-pact-in">
+      <main className="flex-1 lg:pl-64 pb-32 lg:pb-12">
+        <div key={activeTab} className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-2 pb-6 lg:py-6 animate-pact-in">
           {activeTab === 'pulse' && (
             <PulseView onNavigate={setActiveTab} onOpenQuickLog={() => setQuickLogOpen(true)} />
           )}
@@ -230,12 +232,12 @@ export function PactShell() {
         </div>
       </main>
 
-      {/* Mobile Native Frosted Tab Bar */}
-      <nav
-        className="lg:hidden fixed bottom-0 inset-x-0 z-30 pact-glass border-t border-slate-200/80 safe-bottom"
-        aria-label="Mobile navigation"
-      >
-        <div className="grid grid-cols-5 h-16 max-w-lg mx-auto px-2">
+      {/* Mobile Floating iOS Frosted Capsule Tab Bar */}
+      <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 pointer-events-none px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <nav
+          className="pointer-events-auto max-w-md mx-auto h-[64px] rounded-[32px] bg-white/88 backdrop-blur-2xl border border-white/90 shadow-[0_12px_36px_-8px_rgba(15,23,42,0.18),0_1px_2px_rgba(15,23,42,0.06)] grid grid-cols-5 items-center px-2"
+          aria-label="Mobile navigation"
+        >
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -244,18 +246,18 @@ export function PactShell() {
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id)}
-                className="flex flex-col items-center justify-center gap-1 transition-colors"
+                className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-2xl transition-all active:scale-95 ${
+                  active ? 'bg-slate-100/90 text-slate-900' : 'text-slate-400'
+                }`}
               >
-                <span
-                  className={`flex items-center justify-center h-7 w-12 rounded-full transition-colors ${
-                    active ? 'bg-slate-900 text-emerald-400' : 'text-slate-400'
+                <Icon
+                  className={`w-[19px] h-[19px] ${
+                    active ? 'text-emerald-600 stroke-[2.25]' : 'stroke-[1.8]'
                   }`}
-                >
-                  <Icon className="w-4 h-4 stroke-[2]" />
-                </span>
+                />
                 <span
-                  className={`text-[10px] font-semibold tracking-tight ${
-                    active ? 'text-slate-900' : 'text-slate-400'
+                  className={`text-[10px] tracking-tight ${
+                    active ? 'font-bold text-slate-900' : 'font-medium text-slate-400'
                   }`}
                 >
                   {item.label}
@@ -263,8 +265,8 @@ export function PactShell() {
               </button>
             );
           })}
-        </div>
-      </nav>
+        </nav>
+      </div>
 
       {/* Modals */}
       <QuickLogModal open={quickLogOpen} onClose={() => setQuickLogOpen(false)} />

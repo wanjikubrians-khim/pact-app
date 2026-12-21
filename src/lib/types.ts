@@ -120,6 +120,7 @@ export interface PactSettings {
   activeCycle: string;
   daysLeftInCycle: number;
   synkBridgeEnabled: boolean;
+  hideBalances: boolean;
 }
 
 export interface SynkWishlistBridgeItem {

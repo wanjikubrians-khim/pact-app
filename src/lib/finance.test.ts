@@ -44,6 +44,7 @@ describe('Pact financial engine', () => {
       activeCycle: '2026-12',
       daysLeftInCycle: 12,
       synkBridgeEnabled: false,
+      hideBalances: false,
     };
 
     const transactions: Transaction[] = [

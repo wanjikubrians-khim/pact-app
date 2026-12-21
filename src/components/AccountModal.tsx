@@ -7,14 +7,17 @@ import {
   ChevronRight,
   Cloud,
   Coins,
+  Download,
+  EyeOff,
   Link2,
   LogIn,
   LogOut,
   ShieldAlert,
   Trash2,
   User,
+  UserX,
 } from 'lucide-react';
-import { formatCurrency } from '@/lib/finance';
+import { exportTransactionsToCsv, formatCurrency } from '@/lib/finance';
 import { usePact } from '@/lib/store';
 import { useFeedback } from '@/components/ui/FeedbackProvider';
 import { AuthScreen } from './AuthScreen';
@@ -34,6 +37,7 @@ export function AccountModal({ open, onClose }: AccountModalProps) {
     signOut,
     updateSettings,
     clearLocalData,
+    deleteAccountData,
   } = usePact();
   const { toast, confirm } = useFeedback();
 
@@ -48,6 +52,54 @@ export function AccountModal({ open, onClose }: AccountModalProps) {
     setAuthOpen(true);
   };
 
+  const handleExportAll = () => {
+    if (state.transactions.length === 0) {
+      toast({
+        title: 'Nothing to export',
+        description: 'Record at least one movement before exporting.',
+        tone: 'info',
+      });
+      return;
+    }
+    const csv = exportTransactionsToCsv(state.transactions);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `pact-full-export-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast({
+      title: 'Data exported',
+      description: `Downloaded ${state.transactions.length} ledger records.`,
+      tone: 'success',
+    });
+  };
+
+  const handleDeleteAccount = async () => {
+    const ok = await confirm({
+      title: 'Delete Pact account data?',
+      description: user
+        ? `This permanently deletes all Pact cloud records for ${user.email}, clears this device, and signs you out. Your separate Synk calendar data will not be touched.`
+        : 'This permanently wipes all local Pact data on this device.',
+      confirmLabel: 'Delete Permanently',
+      tone: 'danger',
+    });
+    if (!ok) return;
+
+    const err = await deleteAccountData();
+    if (err) {
+      toast({ title: 'Deletion failed', description: err, tone: 'error' });
+      return;
+    }
+    toast({
+      title: 'Account data deleted',
+      description: 'All Pact data has been removed.',
+      tone: 'warning',
+    });
+    onClose();
+  };
+
   return (
     <>
       <div
@@ -58,11 +110,11 @@ export function AccountModal({ open, onClose }: AccountModalProps) {
         onClick={onClose}
       >
         <div
-          className="w-full sm:max-w-[440px] h-dvh sm:h-auto sm:max-h-[86dvh] bg-[#F3F5F8] sm:rounded-[28px] overflow-hidden flex flex-col shadow-2xl animate-pact-in"
+          className="w-full sm:max-w-[440px] h-dvh sm:h-auto sm:max-h-[88dvh] bg-[#F2F4F7] sm:rounded-[28px] overflow-hidden flex flex-col shadow-2xl animate-pact-in"
           onClick={(e) => e.stopPropagation()}
         >
-          {/* Native iOS-Style Top Bar */}
-          <header className="shrink-0 bg-[#F3F5F8]/95 backdrop-blur-md px-4 pt-10 sm:pt-5 pb-3 flex items-center justify-between">
+          {/* Native iOS Top Bar */}
+          <header className="shrink-0 bg-[#F2F4F7]/95 backdrop-blur-md px-4 pt-10 sm:pt-5 pb-3 flex items-center justify-between">
             <button
               type="button"
               onClick={onClose}
@@ -75,28 +127,24 @@ export function AccountModal({ open, onClose }: AccountModalProps) {
             <div className="w-9" />
           </header>
 
-          {/* Scrollable Grouped Sections */}
-          <div className="flex-1 overflow-y-auto px-4 pb-8 space-y-6 safe-bottom">
-            {/* Account Group */}
+          {/* Scrollable Grouped iOS Sections */}
+          <div className="flex-1 overflow-y-auto px-4 pb-10 space-y-6 safe-bottom">
+            {/* Account */}
             <section className="space-y-2">
               <p className="px-2 text-xs font-semibold text-slate-500">Account</p>
-              <div className="bg-white rounded-2xl border border-slate-200/70 divide-y divide-slate-100 overflow-hidden shadow-xs">
+              <div className="bg-white rounded-[22px] border border-slate-200/70 divide-y divide-slate-100 overflow-hidden shadow-xs">
                 {user ? (
                   <>
-                    <div className="px-4 py-3.5 flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="h-10 w-10 rounded-full bg-[#0B0F17] text-white flex items-center justify-center text-sm font-bold shrink-0">
-                          {(user.email?.[0] ?? 'P').toUpperCase()}
-                        </div>
-                        <div className="min-w-0">
-                          <p className="text-sm font-semibold text-slate-900 truncate">
-                            {user.email}
-                          </p>
-                          <p className="text-[11px] font-medium text-emerald-600 flex items-center gap-1 mt-0.5">
-                            <Cloud className="w-3 h-3" />
-                            {cloudSyncStatus === 'syncing' ? 'Syncing cloud...' : 'Cloud synced'}
-                          </p>
-                        </div>
+                    <div className="px-4 py-3.5 flex items-center gap-3">
+                      <div className="h-11 w-11 rounded-full bg-[#0B0F17] text-white flex items-center justify-center text-sm font-bold shrink-0">
+                        {(user.email?.[0] ?? 'P').toUpperCase()}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-slate-900 truncate">{user.email}</p>
+                        <p className="text-[11px] font-medium text-emerald-600 flex items-center gap-1 mt-0.5">
+                          <Cloud className="w-3 h-3" />
+                          {cloudSyncStatus === 'syncing' ? 'Syncing cloud...' : 'Cloud synced'}
+                        </p>
                       </div>
                     </div>
 
@@ -166,11 +214,11 @@ export function AccountModal({ open, onClose }: AccountModalProps) {
               </div>
             </section>
 
-            {/* General Preferences Group */}
+            {/* General */}
             <section className="space-y-2">
               <p className="px-2 text-xs font-semibold text-slate-500">General</p>
-              <div className="bg-white rounded-2xl border border-slate-200/70 divide-y divide-slate-100 overflow-hidden shadow-xs">
-                {/* Currency Row */}
+              <div className="bg-white rounded-[22px] border border-slate-200/70 divide-y divide-slate-100 overflow-hidden shadow-xs">
+                {/* Currency */}
                 <div>
                   <button
                     type="button"
@@ -218,7 +266,7 @@ export function AccountModal({ open, onClose }: AccountModalProps) {
                   )}
                 </div>
 
-                {/* Survival Mode Trigger Row */}
+                {/* Survival Trigger */}
                 <div>
                   <button
                     type="button"
@@ -260,7 +308,7 @@ export function AccountModal({ open, onClose }: AccountModalProps) {
                   )}
                 </div>
 
-                {/* Cycle Days Left Row */}
+                {/* Days Left */}
                 <div>
                   <button
                     type="button"
@@ -304,10 +352,45 @@ export function AccountModal({ open, onClose }: AccountModalProps) {
               </div>
             </section>
 
-            {/* Connected Apps Group */}
+            {/* Security & Connected Apps */}
             <section className="space-y-2">
-              <p className="px-2 text-xs font-semibold text-slate-500">Connected Apps</p>
-              <div className="bg-white rounded-2xl border border-slate-200/70 overflow-hidden shadow-xs">
+              <p className="px-2 text-xs font-semibold text-slate-500">Privacy & Integrations</p>
+              <div className="bg-white rounded-[22px] border border-slate-200/70 divide-y divide-slate-100 overflow-hidden shadow-xs">
+                <div className="px-4 py-3.5 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="h-9 w-9 rounded-xl bg-slate-100 flex items-center justify-center text-slate-700">
+                      <EyeOff className="w-4 h-4" />
+                    </div>
+                    <span className="text-sm font-medium text-slate-900">Hide Balances</span>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={state.settings.hideBalances}
+                    onClick={() => {
+                      const next = !state.settings.hideBalances;
+                      updateSettings({ hideBalances: next });
+                      toast({
+                        title: next ? 'Privacy mode on' : 'Privacy mode off',
+                        description: next
+                          ? 'Balances are masked on Home.'
+                          : 'Balances are visible.',
+                        tone: 'info',
+                      });
+                    }}
+                    className={`shrink-0 h-7 w-12 rounded-full transition-colors p-0.5 ${
+                      state.settings.hideBalances ? 'bg-emerald-500' : 'bg-slate-200'
+                    }`}
+                    aria-label="Toggle Hide Balances"
+                  >
+                    <span
+                      className={`block h-6 w-6 rounded-full bg-white shadow-sm transition-transform ${
+                        state.settings.hideBalances ? 'translate-x-5' : 'translate-x-0'
+                      }`}
+                    />
+                  </button>
+                </div>
+
                 <div className="px-4 py-3.5 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3">
                     <div className="h-9 w-9 rounded-xl bg-slate-100 flex items-center justify-center text-slate-700">
@@ -345,36 +428,64 @@ export function AccountModal({ open, onClose }: AccountModalProps) {
               </div>
             </section>
 
-            {/* Data Group */}
+            {/* Data & Danger Zone */}
             <section className="space-y-2">
-              <p className="px-2 text-xs font-semibold text-slate-500">Data</p>
-              <div className="bg-white rounded-2xl border border-slate-200/70 overflow-hidden shadow-xs">
+              <p className="px-2 text-xs font-semibold text-slate-500">Data & Account</p>
+              <div className="bg-white rounded-[22px] border border-slate-200/70 divide-y divide-slate-100 overflow-hidden shadow-xs">
+                <button
+                  type="button"
+                  onClick={handleExportAll}
+                  className="w-full px-4 py-3.5 flex items-center justify-between hover:bg-slate-50 transition-colors text-left"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="h-9 w-9 rounded-xl bg-slate-100 flex items-center justify-center text-slate-700">
+                      <Download className="w-4 h-4" />
+                    </div>
+                    <span className="text-sm font-medium text-slate-900">Export All Data (CSV)</span>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-slate-300" />
+                </button>
+
                 <button
                   type="button"
                   onClick={async () => {
                     const ok = await confirm({
-                      title: 'Clear all local data?',
+                      title: 'Clear local cache?',
                       description:
-                        'This wipes every locally stored transaction, debt, reset bucket, and vision item on this device.',
-                      confirmLabel: 'Clear Everything',
+                        'Wipes locally cached data on this device. Cloud data remains untouched if signed in.',
+                      confirmLabel: 'Clear Cache',
                       tone: 'danger',
                     });
                     if (!ok) return;
                     clearLocalData();
                     toast({
-                      title: 'Local workspace cleared',
-                      description: 'Fresh empty workspace ready.',
+                      title: 'Local cache cleared',
+                      description: 'Device workspace reset.',
                       tone: 'warning',
                     });
                     onClose();
                   }}
-                  className="w-full px-4 py-3.5 flex items-center justify-between hover:bg-rose-50/50 transition-colors text-left"
+                  className="w-full px-4 py-3.5 flex items-center justify-between hover:bg-slate-50 transition-colors text-left"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="h-9 w-9 rounded-xl bg-slate-100 flex items-center justify-center text-slate-700">
+                      <Trash2 className="w-4 h-4" />
+                    </div>
+                    <span className="text-sm font-medium text-slate-900">Clear Local Cache</span>
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-slate-300" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleDeleteAccount}
+                  className="w-full px-4 py-3.5 flex items-center justify-between hover:bg-rose-50/60 transition-colors text-left"
                 >
                   <div className="flex items-center gap-3">
                     <div className="h-9 w-9 rounded-xl bg-rose-50 flex items-center justify-center text-rose-600">
-                      <Trash2 className="w-4 h-4" />
+                      <UserX className="w-4 h-4" />
                     </div>
-                    <span className="text-sm font-medium text-rose-600">Clear Local Data</span>
+                    <span className="text-sm font-semibold text-rose-600">Delete Account</span>
                   </div>
                   <ChevronRight className="w-4 h-4 text-rose-300" />
                 </button>
@@ -384,12 +495,7 @@ export function AccountModal({ open, onClose }: AccountModalProps) {
         </div>
       </div>
 
-      {/* Dedicated Full-Screen Auth Experience */}
-      <AuthScreen
-        open={authOpen}
-        initialMode={authMode}
-        onClose={() => setAuthOpen(false)}
-      />
+      <AuthScreen open={authOpen} initialMode={authMode} onClose={() => setAuthOpen(false)} />
     </>
   );
 }

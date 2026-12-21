@@ -76,6 +76,7 @@ interface PactContextValue {
   loadSynkWishlistBridge: () => Promise<void>;
   importSynkItemToVision: (item: SynkWishlistBridgeItem) => void;
   clearLocalData: () => void;
+  deleteAccountData: () => Promise<string | null>;
 }
 
 const PactContext = createContext<PactContextValue | null>(null);
@@ -676,6 +677,22 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const deleteAccountData = useCallback(async () => {
+    if (supabase && user) {
+      const { error } = await supabase
+        .from('pact_workspaces')
+        .delete()
+        .eq('user_id', user.id);
+      if (error) return error.message;
+      await supabase.auth.signOut();
+      cloudLoadedRef.current = false;
+      setUser(null);
+      setCloudSyncStatus('local');
+    }
+    clearLocalData();
+    return null;
+  }, [user, clearLocalData]);
+
   const value = useMemo<PactContextValue>(
     () => ({
       state,
@@ -722,6 +739,7 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
       loadSynkWishlistBridge,
       importSynkItemToVision,
       clearLocalData,
+      deleteAccountData,
     }),
     [
       state,
@@ -767,6 +785,7 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
       loadSynkWishlistBridge,
       importSynkItemToVision,
       clearLocalData,
+      deleteAccountData,
     ]
   );
 
