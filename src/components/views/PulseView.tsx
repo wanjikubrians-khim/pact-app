@@ -576,8 +576,16 @@ export function PulseView({ onNavigate, onOpenWalletLedger, onOpenQuickLog }: Pu
           setSmsOpen(false);
         };
 
+        const CORE_SUB_IDS = new Set([
+          'sub-mshwari',
+          'sub-ziidi',
+          'sub-kcb-mpesa',
+          'sub-kcb',
+          'sub-fuliza',
+        ]);
+
         const handleDeleteSubAccount = (subId: string) => {
-          if (!liveWallet) return;
+          if (!liveWallet || CORE_SUB_IDS.has(subId)) return;
           updateWallet(liveWallet.id, {
             subAccounts: (liveWallet.subAccounts ?? []).filter((s) => s.id !== subId),
           });
@@ -853,13 +861,17 @@ export function PulseView({ onNavigate, onOpenWalletLedger, onOpenQuickLog }: Pu
                                       className="w-full px-2.5 py-1.5 text-xs font-mono-num bg-slate-50 border border-slate-200 rounded-lg"
                                     />
                                     <div className="flex items-center justify-between gap-1">
-                                      <button
-                                        type="button"
-                                        onClick={() => handleDeleteSubAccount(sub.id)}
-                                        className="text-[11px] font-medium text-rose-500 px-1"
-                                      >
-                                        Remove
-                                      </button>
+                                      {!CORE_SUB_IDS.has(sub.id) ? (
+                                        <button
+                                          type="button"
+                                          onClick={() => handleDeleteSubAccount(sub.id)}
+                                          className="text-[11px] font-medium text-rose-500 px-1"
+                                        >
+                                          Remove
+                                        </button>
+                                      ) : (
+                                        <span className="text-[10px] text-slate-400 px-1">Core</span>
+                                      )}
                                       <button
                                         type="button"
                                         onClick={() => handleSaveSubBalance(sub)}
