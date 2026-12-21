@@ -24,7 +24,7 @@ import {
 } from '@/lib/finance';
 import { formatCycleLabel } from '@/lib/seed';
 import { usePact } from '@/lib/store';
-import type { NavTab } from '@/lib/types';
+import type { NavTab, TransactionKind } from '@/lib/types';
 import { PulseView } from './views/PulseView';
 import { LedgerView } from './views/LedgerView';
 import { ResetView } from './views/ResetView';
@@ -45,7 +45,15 @@ export function PactShell() {
   const { state, user, cloudSyncStatus, shiftActiveCycle, updateSettings } = usePact();
   const [activeTab, setActiveTab] = useState<NavTab>('pulse');
   const [quickLogOpen, setQuickLogOpen] = useState(false);
+  const [quickLogKind, setQuickLogKind] = useState<TransactionKind>('outflow');
+  const [quickLogWalletId, setQuickLogWalletId] = useState<string | undefined>(undefined);
   const [accountOpen, setAccountOpen] = useState(false);
+
+  const openQuickLog = (kind: TransactionKind = 'outflow', walletId?: string) => {
+    setQuickLogKind(kind);
+    setQuickLogWalletId(walletId);
+    setQuickLogOpen(true);
+  };
 
   const cash = computeCashSummary(state.transactions, state.debts, state.settings);
   const reset = computeResetSummary(state.resetPlan);
@@ -83,7 +91,7 @@ export function PactShell() {
 
           <button
             type="button"
-            onClick={() => setQuickLogOpen(true)}
+            onClick={() => openQuickLog('outflow')}
             className="w-full py-2.5 px-4 rounded-xl bg-slate-900 text-white text-xs font-semibold flex items-center justify-center gap-2 hover:bg-slate-800 active:scale-[0.98] transition-all shadow-sm"
           >
             <Plus className="w-4 h-4" />
@@ -223,9 +231,12 @@ export function PactShell() {
       <main className="flex-1 lg:pl-64 pb-32 lg:pb-12">
         <div key={activeTab} className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-2 pb-6 lg:py-6 animate-pact-in">
           {activeTab === 'pulse' && (
-            <PulseView onNavigate={setActiveTab} onOpenQuickLog={() => setQuickLogOpen(true)} />
+            <PulseView
+              onNavigate={setActiveTab}
+              onOpenQuickLog={(kind, walletId) => openQuickLog(kind, walletId)}
+            />
           )}
-          {activeTab === 'ledger' && <LedgerView onOpenQuickLog={() => setQuickLogOpen(true)} />}
+          {activeTab === 'ledger' && <LedgerView onOpenQuickLog={() => openQuickLog('outflow')} />}
           {activeTab === 'reset' && <ResetView />}
           {activeTab === 'debt' && <DebtView />}
           {activeTab === 'vision' && <VisionView />}
@@ -269,7 +280,12 @@ export function PactShell() {
       </div>
 
       {/* Modals */}
-      <QuickLogModal open={quickLogOpen} onClose={() => setQuickLogOpen(false)} />
+      <QuickLogModal
+        open={quickLogOpen}
+        initialKind={quickLogKind}
+        initialWalletId={quickLogWalletId}
+        onClose={() => setQuickLogOpen(false)}
+      />
       <AccountModal open={accountOpen} onClose={() => setAccountOpen(false)} />
     </div>
   );

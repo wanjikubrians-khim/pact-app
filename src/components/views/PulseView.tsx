@@ -8,7 +8,6 @@ import {
   Banknote,
   Building2,
   Check,
-  Compass,
   CreditCard,
   Layers,
   Plus,
@@ -27,11 +26,11 @@ import {
 } from '@/lib/finance';
 import { usePact } from '@/lib/store';
 import { useFeedback } from '@/components/ui/FeedbackProvider';
-import type { NavTab, Wallet, WalletType } from '@/lib/types';
+import type { NavTab, TransactionKind, Wallet, WalletType } from '@/lib/types';
 
 interface PulseViewProps {
   onNavigate: (tab: NavTab) => void;
-  onOpenQuickLog: () => void;
+  onOpenQuickLog: (kind?: TransactionKind, walletId?: string) => void;
 }
 
 function getGreeting(): string {
@@ -224,13 +223,24 @@ export function PulseView({ onNavigate, onOpenQuickLog }: PulseViewProps) {
       <div className="grid grid-cols-4 gap-3 px-1">
         <button
           type="button"
-          onClick={onOpenQuickLog}
+          onClick={() => onOpenQuickLog('outflow')}
           className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform"
         >
           <span className="h-12 w-12 rounded-full bg-[#0B0F17] text-white shadow-sm flex items-center justify-center">
             <Plus className="w-5 h-5" />
           </span>
-          <span className="text-xs font-medium text-slate-600">Record</span>
+          <span className="text-xs font-medium text-slate-600">Add</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onOpenQuickLog('transfer')}
+          className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform"
+        >
+          <span className="h-12 w-12 rounded-full bg-white border border-slate-200/80 shadow-xs text-slate-700 flex items-center justify-center">
+            <ArrowLeftRight className="w-5 h-5" />
+          </span>
+          <span className="text-xs font-medium text-slate-600">Move</span>
         </button>
 
         <button
@@ -253,17 +263,6 @@ export function PulseView({ onNavigate, onOpenQuickLog }: PulseViewProps) {
             <CreditCard className="w-5 h-5" />
           </span>
           <span className="text-xs font-medium text-slate-600">Debts</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onNavigate('vision')}
-          className="flex flex-col items-center gap-1.5 active:scale-95 transition-transform"
-        >
-          <span className="h-12 w-12 rounded-full bg-white border border-slate-200/80 shadow-xs text-slate-700 flex items-center justify-center">
-            <Compass className="w-5 h-5" />
-          </span>
-          <span className="text-xs font-medium text-slate-600">Vision</span>
         </button>
       </div>
 
@@ -315,7 +314,7 @@ export function PulseView({ onNavigate, onOpenQuickLog }: PulseViewProps) {
           {recentTx.length === 0 ? (
             <button
               type="button"
-              onClick={onOpenQuickLog}
+              onClick={() => onOpenQuickLog('outflow')}
               className="w-full py-8 px-4 text-center"
             >
               <p className="text-sm font-medium text-slate-700">No transactions yet</p>
@@ -492,6 +491,21 @@ export function PulseView({ onNavigate, onOpenQuickLog }: PulseViewProps) {
             </div>
 
             <form onSubmit={handleSaveWallet} className="p-5 space-y-4">
+              {editingWallet && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const sourceId = editingWallet.id;
+                    setWalletSheetOpen(false);
+                    onOpenQuickLog('transfer', sourceId);
+                  }}
+                  className="w-full py-2.5 px-4 rounded-2xl bg-emerald-50 text-emerald-700 text-xs font-semibold flex items-center justify-center gap-2 hover:bg-emerald-100 transition-colors"
+                >
+                  <ArrowLeftRight className="w-3.5 h-3.5" />
+                  Move money from {editingWallet.name}
+                </button>
+              )}
+
               <input
                 type="text"
                 required

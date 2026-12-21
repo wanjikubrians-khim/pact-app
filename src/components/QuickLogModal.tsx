@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useState } from 'react';
-import { ArrowRight, X } from 'lucide-react';
-import { formatCurrency } from '@/lib/finance';
+import React, { useEffect, useState } from 'react';
+import { ArrowLeftRight, X } from 'lucide-react';
+import { computeWalletBalances, formatCurrency } from '@/lib/finance';
 import { usePact } from '@/lib/store';
 import { useFeedback } from '@/components/ui/FeedbackProvider';
 import type { TransactionClassification, TransactionKind, TransactionStatus } from '@/lib/types';
@@ -10,6 +10,8 @@ import type { TransactionClassification, TransactionKind, TransactionStatus } fr
 interface QuickLogModalProps {
   open: boolean;
   onClose: () => void;
+  initialKind?: TransactionKind;
+  initialWalletId?: string;
 }
 
 const OUTFLOW_CLASSES: { value: TransactionClassification; label: string }[] = [
@@ -28,14 +30,20 @@ const INFLOW_CLASSES: { value: TransactionClassification; label: string }[] = [
   { value: 'debt_draw', label: 'Loan / Overdraft' },
 ];
 
-export function QuickLogModal({ open, onClose }: QuickLogModalProps) {
+export function QuickLogModal({
+  open,
+  onClose,
+  initialKind = 'outflow',
+  initialWalletId,
+}: QuickLogModalProps) {
   const { state, addTransaction } = usePact();
   const { toast } = useFeedback();
 
-  const defaultFrom = state.wallets[0]?.id ?? 'w-mpesa';
-  const defaultTo = state.wallets[1]?.id ?? state.wallets[0]?.id ?? 'w-cash';
+  const defaultFrom = initialWalletId ?? state.wallets[0]?.id ?? 'w-mpesa';
+  const defaultTo =
+    state.wallets.find((w) => w.id !== defaultFrom)?.id ?? state.wallets[0]?.id ?? 'w-cash';
 
-  const [kind, setKind] = useState<TransactionKind>('outflow');
+  const [kind, setKind] = useState<TransactionKind>(initialKind);
   const [title, setTitle] = useState('');
   const [amount, setAmount] = useState('');
   const [transferFee, setTransferFee] = useState('');
@@ -46,7 +54,22 @@ export function QuickLogModal({ open, onClose }: QuickLogModalProps) {
   const [occurredOn, setOccurredOn] = useState(() => new Date().toISOString().slice(0, 10));
   const [notes, setNotes] = useState('');
 
+  useEffect(() => {
+    if (!open) return;
+    setKind(initialKind);
+    const nextFrom = initialWalletId ?? state.wallets[0]?.id ?? 'w-mpesa';
+    const nextTo =
+      state.wallets.find((w) => w.id !== nextFrom)?.id ?? state.wallets[0]?.id ?? 'w-cash';
+    setWalletId(nextFrom);
+    setToWalletId(nextTo);
+  }, [open, initialKind, initialWalletId, state.wallets]);
+
   if (!open) return null;
+
+  const walletBalances = computeWalletBalances(state.wallets, state.transactions);
+  const balanceMap = new Map(walletBalances.items.map((i) => [i.wallet.id, i.balance]));
+  const fromBalance = balanceMap.get(walletId) ?? 0;
+  const toBalance = balanceMap.get(toWalletId) ?? 0;
 
   const classOptions = kind === 'outflow' ? OUTFLOW_CLASSES : INFLOW_CLASSES;
 
@@ -192,31 +215,53 @@ export function QuickLogModal({ open, onClose }: QuickLogModalProps) {
           {kind === 'transfer' ? (
             <div className="space-y-3">
               <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-                <select
-                  value={walletId}
-                  onChange={(e) => setWalletId(e.target.value)}
-                  className="px-3 py-2.5 text-sm font-medium bg-slate-50 rounded-xl text-slate-900 focus:outline-none"
-                  aria-label="From wallet"
+                <div className="space-y-1">
+                  <select
+                    value={walletId}
+                    onChange={(e) => setWalletId(e.target.value)}
+                    className="w-full px-3 py-2.5 text-sm font-semibold bg-slate-50 rounded-xl text-slate-900 focus:outline-none"
+                    aria-label="From wallet"
+                  >
+                    {state.wallets.map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.name}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="text-[11px] font-mono-num text-slate-400 px-1">
+                    {formatCurrency(fromBalance, state.settings.currency, true)}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setWalletId(toWalletId);
+                    setToWalletId(walletId);
+                  }}
+                  className="h-9 w-9 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 self-start mt-1 active:scale-95 transition-transform"
+                  aria-label="Swap source and destination wallets"
                 >
-                  {state.wallets.map((w) => (
-                    <option key={w.id} value={w.id}>
-                      {w.name}
-                    </option>
-                  ))}
-                </select>
-                <ArrowRight className="w-4 h-4 text-slate-400" />
-                <select
-                  value={toWalletId}
-                  onChange={(e) => setToWalletId(e.target.value)}
-                  className="px-3 py-2.5 text-sm font-medium bg-slate-50 rounded-xl text-slate-900 focus:outline-none"
-                  aria-label="To wallet"
-                >
-                  {state.wallets.map((w) => (
-                    <option key={w.id} value={w.id}>
-                      {w.name}
-                    </option>
-                  ))}
-                </select>
+                  <ArrowLeftRight className="w-4 h-4" />
+                </button>
+
+                <div className="space-y-1">
+                  <select
+                    value={toWalletId}
+                    onChange={(e) => setToWalletId(e.target.value)}
+                    className="w-full px-3 py-2.5 text-sm font-semibold bg-slate-50 rounded-xl text-slate-900 focus:outline-none"
+                    aria-label="To wallet"
+                  >
+                    {state.wallets.map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.name}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="text-[11px] font-mono-num text-slate-400 px-1">
+                    {formatCurrency(toBalance, state.settings.currency, true)}
+                  </p>
+                </div>
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <input
