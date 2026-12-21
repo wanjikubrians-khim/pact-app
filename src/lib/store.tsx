@@ -55,6 +55,7 @@ interface PactContextValue {
   deleteDebt: (debtId: string) => void;
   // Vision Board
   addVisionItem: (item: Omit<VisionItem, 'id'>) => void;
+  updateVisionItem: (itemId: string, patch: Partial<Omit<VisionItem, 'id'>>) => void;
   contributeVisionItem: (itemId: string, amount: number) => void;
   updateVisionStatus: (itemId: string, status: VisionItem['status']) => void;
   deleteVisionItem: (itemId: string) => void;
@@ -453,6 +454,18 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
     }));
   }, []);
 
+  const updateVisionItem = useCallback(
+    (itemId: string, patch: Partial<Omit<VisionItem, 'id'>>) => {
+      setState((prev) => ({
+        ...prev,
+        visionItems: prev.visionItems.map((item) =>
+          item.id === itemId ? { ...item, ...patch } : item
+        ),
+      }));
+    },
+    []
+  );
+
   const contributeVisionItem = useCallback((itemId: string, amount: number) => {
     if (amount <= 0) return;
     setState((prev) => ({
@@ -722,6 +735,7 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
       logDebtPayment,
       deleteDebt,
       addVisionItem,
+      updateVisionItem,
       contributeVisionItem,
       updateVisionStatus,
       deleteVisionItem,
@@ -768,6 +782,7 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
       logDebtPayment,
       deleteDebt,
       addVisionItem,
+      updateVisionItem,
       contributeVisionItem,
       updateVisionStatus,
       deleteVisionItem,
