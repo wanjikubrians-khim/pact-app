@@ -1,4 +1,13 @@
-import type { DebtItem, PactSettings, ResetBucket, ResetPlan, Transaction, VisionItem } from './types';
+import type {
+  CooldownItem,
+  DebtItem,
+  DisciplinePact,
+  PactSettings,
+  ResetBucket,
+  ResetPlan,
+  Transaction,
+  VisionItem,
+} from './types';
 
 export function formatCurrency(amount: number, currency = 'KES', compact = false): string {
   const safe = Number.isFinite(amount) ? amount : 0;
@@ -22,6 +31,9 @@ export interface CashSummary {
   upgradeOutflows: number;
   shockOutflows: number;
   familyOutflows: number;
+  growthOutflows: number;
+  savingsOutflows: number;
+  flexOutflows: number;
   deferredOutflows: number;
   isSurvivalMode: boolean;
   dailySafeSpend: number;
@@ -42,34 +54,33 @@ export function computeCashSummary(
   const realizedOutflows = cycleTx.filter((t) => t.kind === 'outflow' && t.status !== 'deferred');
   const totalOutflows = realizedOutflows.reduce((sum, t) => sum + t.amount, 0);
 
-  const essentialOutflows = realizedOutflows
-    .filter((t) => t.classification === 'essential')
-    .reduce((sum, t) => sum + t.amount, 0);
+  const byClass = (cls: Transaction['classification']) =>
+    realizedOutflows.filter((t) => t.classification === cls).reduce((sum, t) => sum + t.amount, 0);
 
-  const upgradeOutflows = realizedOutflows
-    .filter((t) => t.classification === 'upgrade')
-    .reduce((sum, t) => sum + t.amount, 0);
-
-  const shockOutflows = realizedOutflows
-    .filter((t) => t.classification === 'shock')
-    .reduce((sum, t) => sum + t.amount, 0);
-
-  const familyOutflows = realizedOutflows
-    .filter((t) => t.classification === 'family')
-    .reduce((sum, t) => sum + t.amount, 0);
+  const essentialOutflows = byClass('essential');
+  const upgradeOutflows = byClass('upgrade');
+  const shockOutflows = byClass('shock');
+  const familyOutflows = byClass('family');
+  const growthOutflows = byClass('growth');
+  const savingsOutflows = byClass('savings');
+  const flexOutflows = byClass('flex');
 
   const deferredOutflows = cycleTx
     .filter((t) => t.status === 'deferred')
     .reduce((sum, t) => sum + t.amount, 0);
 
   const cashInHand = Math.max(0, Number((totalInflows - totalOutflows).toFixed(2)));
-  const hasDailyFeeDebt = debts.some((d) => d.status === 'active' && d.hasDailyFee && d.principal - d.paidAmount > 0);
+  const hasDailyFeeDebt = debts.some(
+    (d) => d.status === 'active' && d.hasDailyFee && d.principal - d.paidAmount > 0
+  );
   const hasActivity = totalInflows > 0 || totalOutflows > 0 || debts.length > 0;
-  const isSurvivalMode = hasActivity && (cashInHand <= settings.survivalThreshold || hasDailyFeeDebt);
+  const isSurvivalMode =
+    hasActivity && (cashInHand <= settings.survivalThreshold || hasDailyFeeDebt);
 
   const days = Math.max(1, settings.daysLeftInCycle);
   const dailySafeSpend = Number((cashInHand / days).toFixed(2));
-  const burnRatio = totalInflows > 0 ? Math.min(100, Number(((totalOutflows / totalInflows) * 100).toFixed(1))) : 0;
+  const burnRatio =
+    totalInflows > 0 ? Math.min(100, Number(((totalOutflows / totalInflows) * 100).toFixed(1))) : 0;
 
   return {
     totalInflows,
@@ -79,6 +90,9 @@ export function computeCashSummary(
     upgradeOutflows,
     shockOutflows,
     familyOutflows,
+    growthOutflows,
+    savingsOutflows,
+    flexOutflows,
     deferredOutflows,
     isSurvivalMode,
     dailySafeSpend,
@@ -86,11 +100,43 @@ export function computeCashSummary(
   };
 }
 
+export interface DailySpendPoint {
+  date: string;
+  label: string;
+  outflow: number;
+  cumulative: number;
+}
+
+export function computeDailySpendSeries(
+  transactions: Transaction[],
+  activeCycle: string
+): DailySpendPoint[] {
+  const outflows = transactions
+    .filter((t) => t.cycleKey === activeCycle && t.kind === 'outflow' && t.status !== 'deferred')
+    .sort((a, b) => a.occurredOn.localeCompare(b.occurredOn));
+
+  const grouped = new Map<string, number>();
+  for (const tx of outflows) {
+    grouped.set(tx.occurredOn, (grouped.get(tx.occurredOn) ?? 0) + tx.amount);
+  }
+
+  let running = 0;
+  return Array.from(grouped.entries()).map(([date, outflow]) => {
+    running += outflow;
+    return {
+      date,
+      label: date.slice(5),
+      outflow,
+      cumulative: Number(running.toFixed(2)),
+    };
+  });
+}
+
 export interface BucketVariance {
   bucketId: string;
   lineItemSum: number;
   budgetAmount: number;
-  variance: number; // positive means line items exceed locked bucket target
+  variance: number;
 }
 
 export interface ResetSummary {
@@ -155,7 +201,6 @@ export function computeDebtSummary(debts: DebtItem[]): DebtSummary {
   const progressPercent =
     totalPrincipal > 0 ? Number(((totalPaid / totalPrincipal) * 100).toFixed(1)) : 100;
 
-  // Sort active debts with daily maintenance fees first, then highest remaining balance
   const prioritizedDebts = [...debts].sort((a, b) => {
     const aActive = a.status === 'active' ? 1 : 0;
     const bActive = b.status === 'active' ? 1 : 0;
@@ -189,7 +234,8 @@ export interface VisionSummary {
 export function computeVisionSummary(items: VisionItem[]): VisionSummary {
   const totalTarget = items.reduce((sum, i) => sum + i.targetAmount, 0);
   const totalSaved = items.reduce(
-    (sum, i) => sum + (i.status === 'achieved' ? i.targetAmount : Math.min(i.savedAmount, i.targetAmount)),
+    (sum, i) =>
+      sum + (i.status === 'achieved' ? i.targetAmount : Math.min(i.savedAmount, i.targetAmount)),
     0
   );
   const achievedCount = items.filter((i) => i.status === 'achieved').length;
@@ -208,4 +254,126 @@ export function computeVisionSummary(items: VisionItem[]): VisionSummary {
     deferredCount,
     completionPercent,
   };
+}
+
+export interface DisciplineScore {
+  score: number; // 0 - 100
+  grade: 'Unscored' | 'Building' | 'Steady' | 'Disciplined' | 'Elite';
+  moneyDefended: number;
+  honoredStreaks: number;
+}
+
+export function computeDisciplineScore(
+  cash: CashSummary,
+  reset: ResetSummary,
+  debt: DebtSummary,
+  pacts: DisciplinePact[],
+  cooldowns: CooldownItem[]
+): DisciplineScore {
+  const moneyDefended = cooldowns
+    .filter((c) => c.status === 'defended')
+    .reduce((sum, c) => sum + c.amount, 0);
+  const honoredStreaks = pacts.reduce((sum, p) => sum + p.streakDays, 0);
+
+  const hasData =
+    cash.totalInflows > 0 ||
+    cash.totalOutflows > 0 ||
+    pacts.length > 0 ||
+    cooldowns.length > 0 ||
+    reset.totalAllocated > 0;
+
+  if (!hasData) {
+    return { score: 0, grade: 'Unscored', moneyDefended: 0, honoredStreaks: 0 };
+  }
+
+  let score = 50;
+  // Positive cashflow cushion
+  if (cash.totalInflows > 0 && cash.burnRatio <= 85) score += 15;
+  else if (cash.totalInflows > 0 && cash.burnRatio <= 95) score += 8;
+  // Zero-based reset balanced
+  if (reset.isZeroBasedBalanced) score += 15;
+  // Debt discipline (no daily-fee bleed)
+  if (debt.dailyFeeCount === 0) score += 10;
+  else score -= 10;
+  // Active pact streaks
+  score += Math.min(10, Math.floor(honoredStreaks / 3));
+  // Defended impulse buys
+  if (moneyDefended > 0) score += 5;
+
+  const clamped = Math.max(0, Math.min(100, Math.round(score)));
+  const grade: DisciplineScore['grade'] =
+    clamped >= 88 ? 'Elite' : clamped >= 72 ? 'Disciplined' : clamped >= 55 ? 'Steady' : 'Building';
+
+  return { score: clamped, grade, moneyDefended, honoredStreaks };
+}
+
+export function exportTransactionsToCsv(transactions: Transaction[]): string {
+  const header = ['Date', 'Cycle', 'Kind', 'Title', 'Amount', 'Classification', 'Status', 'Notes'];
+  const escapeCell = (val: string | number | undefined) => {
+    const str = String(val ?? '');
+    if (str.includes(',') || str.includes('"') || str.includes('\n')) {
+      return `"${str.replace(/"/g, '""')}"`;
+    }
+    return str;
+  };
+  const rows = transactions.map((t) =>
+    [t.occurredOn, t.cycleKey, t.kind, t.title, t.amount.toFixed(2), t.classification, t.status, t.notes]
+      .map(escapeCell)
+      .join(',')
+  );
+  return [header.join(','), ...rows].join('\n');
+}
+
+export function parseCsvToTransactions(
+  csvText: string,
+  defaultCycleKey: string
+): Omit<Transaction, 'id'>[] {
+  const lines = csvText
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  if (lines.length < 2) return [];
+
+  const results: Omit<Transaction, 'id'>[] = [];
+  for (let i = 1; i < lines.length; i++) {
+    const cols = lines[i].split(',').map((c) => c.trim().replace(/^"|"$/g, ''));
+    if (cols.length < 4) continue;
+
+    // Support both Pact export format (Date,Cycle,Kind,Title,Amount,Class,Status,Notes)
+    // and simple 4-column CSV (Date,Title,Amount,Kind)
+    const isPactFormat = cols[2] === 'inflow' || cols[2] === 'outflow';
+    if (isPactFormat) {
+      const amount = Number(cols[4]?.replace(/[^0-9.-]/g, ''));
+      if (!Number.isFinite(amount) || amount <= 0) continue;
+      results.push({
+        occurredOn: /^\d{4}-\d{2}-\d{2}$/.test(cols[0])
+          ? cols[0]
+          : new Date().toISOString().slice(0, 10),
+        cycleKey: /^\d{4}-\d{2}$/.test(cols[1]) ? cols[1] : defaultCycleKey,
+        kind: cols[2] as 'inflow' | 'outflow',
+        title: cols[3] || 'Imported Entry',
+        amount,
+        classification: (cols[5] as Transaction['classification']) || 'essential',
+        status: (cols[6] as Transaction['status']) || 'paid',
+        notes: cols[7] || undefined,
+      });
+    } else {
+      const amount = Number(cols[2]?.replace(/[^0-9.-]/g, ''));
+      if (!Number.isFinite(amount) || amount === 0) continue;
+      const kind = cols[3]?.toLowerCase().includes('in') || amount < 0 ? 'inflow' : 'outflow';
+      results.push({
+        occurredOn: /^\d{4}-\d{2}-\d{2}$/.test(cols[0])
+          ? cols[0]
+          : new Date().toISOString().slice(0, 10),
+        cycleKey: defaultCycleKey,
+        kind,
+        title: cols[1] || 'Imported Entry',
+        amount: Math.abs(amount),
+        classification: kind === 'inflow' ? 'income' : 'essential',
+        status: kind === 'inflow' ? 'confirmed' : 'paid',
+      });
+    }
+  }
+  return results;
 }

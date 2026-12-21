@@ -1,14 +1,16 @@
 'use client';
 
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from './supabase/client';
-import { createEmptyPactState } from './seed';
+import { createEmptyPactState, shiftCycleKey } from './seed';
 import type {
+  CooldownItem,
   DebtItem,
   DisciplinePact,
   PactSettings,
   PactState,
+  RecurringBill,
   ResetBucket,
   SynkWishlistBridgeItem,
   Transaction,
@@ -18,25 +20,32 @@ import type {
 const LEGACY_STORAGE_KEY = 'pact_state_v1';
 const STORAGE_KEY = 'pact_state_v2';
 
+export type CloudSyncStatus = 'local' | 'syncing' | 'synced' | 'error';
+
 interface PactContextValue {
   state: PactState;
   hydrated: boolean;
   user: User | null;
   authLoading: boolean;
   supabaseReady: boolean;
+  cloudSyncStatus: CloudSyncStatus;
   synkItems: SynkWishlistBridgeItem[];
   synkSyncStatus: 'idle' | 'loading' | 'loaded' | 'unavailable';
   // Auth
   signInWithPassword: (email: string, password: string) => Promise<string | null>;
   signUpWithPassword: (email: string, password: string, username: string) => Promise<string | null>;
   signOut: () => Promise<void>;
-  // Transactions
+  // Transactions & Cycles
   addTransaction: (tx: Omit<Transaction, 'id'>) => void;
+  importTransactions: (txs: Omit<Transaction, 'id'>[]) => void;
   deleteTransaction: (id: string) => void;
+  shiftActiveCycle: (deltaMonths: number) => void;
   // Reset Plan
   updateResetIncome: (netIncome: number) => void;
   addResetBucket: (bucket: Omit<ResetBucket, 'id'>) => void;
   updateBucketBudget: (bucketId: string, budgetAmount: number) => void;
+  addBucketLineItem: (bucketId: string, label: string, amount: number) => void;
+  deleteBucketLineItem: (bucketId: string, lineItemId: string) => void;
   deleteResetBucket: (bucketId: string) => void;
   toggleResetLock: () => void;
   executeResetPlan: () => void;
@@ -54,6 +63,14 @@ interface PactContextValue {
   checkInPact: (pactId: string) => void;
   togglePactStatus: (pactId: string, status: DisciplinePact['status']) => void;
   deleteDisciplinePact: (pactId: string) => void;
+  // Recurring Bills
+  addRecurringBill: (bill: Omit<RecurringBill, 'id'>) => void;
+  markBillPaid: (billId: string) => void;
+  deleteRecurringBill: (billId: string) => void;
+  // Impulse Cooldown Vault
+  addCooldownItem: (item: { title: string; amount: number; cooldownHours: 24 | 48 | 72; reason?: string }) => void;
+  resolveCooldownItem: (id: string, resolution: 'defended' | 'purchased') => void;
+  deleteCooldownItem: (id: string) => void;
   // Settings & Bridge
   updateSettings: (patch: Partial<PactSettings>) => void;
   loadSynkWishlistBridge: () => Promise<void>;
@@ -70,35 +87,43 @@ function makeId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
+function normalizeState(raw: Partial<PactState> | null | undefined): PactState {
+  const empty = createEmptyPactState();
+  if (!raw || typeof raw !== 'object') return empty;
+  return {
+    settings: { ...empty.settings, ...(raw.settings ?? {}) },
+    transactions: Array.isArray(raw.transactions) ? raw.transactions : [],
+    resetPlan: raw.resetPlan ?? empty.resetPlan,
+    debts: Array.isArray(raw.debts) ? raw.debts : [],
+    visionItems: Array.isArray(raw.visionItems) ? raw.visionItems : [],
+    pacts: Array.isArray(raw.pacts) ? raw.pacts : [],
+    recurringBills: Array.isArray(raw.recurringBills) ? raw.recurringBills : [],
+    cooldowns: Array.isArray(raw.cooldowns) ? raw.cooldowns : [],
+  };
+}
+
 export function PactProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<PactState>(() => createEmptyPactState());
   const [hydrated, setHydrated] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState(isSupabaseConfigured);
+  const [cloudSyncStatus, setCloudSyncStatus] = useState<CloudSyncStatus>('local');
   const [synkItems, setSynkItems] = useState<SynkWishlistBridgeItem[]>([]);
   const [synkSyncStatus, setSynkSyncStatus] = useState<'idle' | 'loading' | 'loaded' | 'unavailable'>('idle');
 
-  // Hydrate from localStorage (purge legacy seeded v1 storage)
+  const cloudLoadedRef = useRef(false);
+  const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Hydrate from localStorage
   useEffect(() => {
     try {
       window.localStorage.removeItem(LEGACY_STORAGE_KEY);
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (raw) {
-        const parsed = JSON.parse(raw) as Partial<PactState>;
-        const empty = createEmptyPactState();
-        if (parsed && parsed.settings && Array.isArray(parsed.transactions)) {
-          setState({
-            settings: { ...empty.settings, ...parsed.settings },
-            transactions: parsed.transactions,
-            resetPlan: parsed.resetPlan ?? empty.resetPlan,
-            debts: Array.isArray(parsed.debts) ? parsed.debts : [],
-            visionItems: Array.isArray(parsed.visionItems) ? parsed.visionItems : [],
-            pacts: Array.isArray(parsed.pacts) ? parsed.pacts : [],
-          });
-        }
+        setState(normalizeState(JSON.parse(raw) as Partial<PactState>));
       }
     } catch {
-      // Ignore malformed storage payload and keep clean state
+      // keep clean state
     } finally {
       setHydrated(true);
     }
@@ -110,7 +135,7 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
-      // Ignore storage quota errors
+      // ignore storage quota errors
     }
   }, [state, hydrated]);
 
@@ -135,7 +160,10 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
       });
 
     const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (mounted) setUser(session?.user ?? null);
+      if (mounted) {
+        cloudLoadedRef.current = false;
+        setUser(session?.user ?? null);
+      }
     });
 
     return () => {
@@ -143,6 +171,68 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
       sub.subscription.unsubscribe();
     };
   }, []);
+
+  // Load workspace from Supabase on sign-in
+  useEffect(() => {
+    if (!supabase || !user || !hydrated) {
+      setCloudSyncStatus('local');
+      return;
+    }
+
+    let cancelled = false;
+    setCloudSyncStatus('syncing');
+
+    supabase
+      .from('pact_workspaces')
+      .select('payload')
+      .eq('user_id', user.id)
+      .maybeSingle()
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        cloudLoadedRef.current = true;
+        if (error) {
+          setCloudSyncStatus('error');
+          return;
+        }
+        if (data?.payload && Object.keys(data.payload as object).length > 0) {
+          setState(normalizeState(data.payload as Partial<PactState>));
+        }
+        setCloudSyncStatus('synced');
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user, hydrated]);
+
+  // Debounced cloud push whenever state mutates while signed in
+  useEffect(() => {
+    if (!supabase || !user || !hydrated || !cloudLoadedRef.current) return;
+
+    if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+    setCloudSyncStatus('syncing');
+
+    syncTimerRef.current = setTimeout(() => {
+      if (!supabase || !user) return;
+      supabase
+        .from('pact_workspaces')
+        .upsert(
+          {
+            user_id: user.id,
+            payload: state,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: 'user_id' }
+        )
+        .then(({ error }) => {
+          setCloudSyncStatus(error ? 'error' : 'synced');
+        });
+    }, 700);
+
+    return () => {
+      if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+    };
+  }, [state, user, hydrated]);
 
   const signInWithPassword = useCallback(async (email: string, password: string) => {
     if (!supabase) return 'Supabase is not configured in this environment.';
@@ -174,7 +264,9 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
   const signOut = useCallback(async () => {
     if (!supabase) return;
     await supabase.auth.signOut();
+    cloudLoadedRef.current = false;
     setUser(null);
+    setCloudSyncStatus('local');
   }, []);
 
   const addTransaction = useCallback((tx: Omit<Transaction, 'id'>) => {
@@ -184,10 +276,28 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
     }));
   }, []);
 
+  const importTransactions = useCallback((txs: Omit<Transaction, 'id'>[]) => {
+    if (txs.length === 0) return;
+    setState((prev) => ({
+      ...prev,
+      transactions: [...txs.map((t) => ({ ...t, id: makeId('tx') })), ...prev.transactions],
+    }));
+  }, []);
+
   const deleteTransaction = useCallback((id: string) => {
     setState((prev) => ({
       ...prev,
       transactions: prev.transactions.filter((t) => t.id !== id),
+    }));
+  }, []);
+
+  const shiftActiveCycle = useCallback((deltaMonths: number) => {
+    setState((prev) => ({
+      ...prev,
+      settings: {
+        ...prev.settings,
+        activeCycle: shiftCycleKey(prev.settings.activeCycle, deltaMonths),
+      },
     }));
   }, []);
 
@@ -216,8 +326,40 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
       ...prev,
       resetPlan: {
         ...prev.resetPlan,
-        buckets: prev.resetPlan.buckets.map((b: ResetBucket) =>
+        buckets: prev.resetPlan.buckets.map((b) =>
           b.id === bucketId ? { ...b, budgetAmount: Math.max(0, budgetAmount) } : b
+        ),
+      },
+    }));
+  }, []);
+
+  const addBucketLineItem = useCallback((bucketId: string, label: string, amount: number) => {
+    if (!label.trim() || amount < 0) return;
+    setState((prev) => ({
+      ...prev,
+      resetPlan: {
+        ...prev.resetPlan,
+        buckets: prev.resetPlan.buckets.map((b) =>
+          b.id === bucketId
+            ? {
+                ...b,
+                lineItems: [...b.lineItems, { id: makeId('li'), label: label.trim(), amount }],
+              }
+            : b
+        ),
+      },
+    }));
+  }, []);
+
+  const deleteBucketLineItem = useCallback((bucketId: string, lineItemId: string) => {
+    setState((prev) => ({
+      ...prev,
+      resetPlan: {
+        ...prev.resetPlan,
+        buckets: prev.resetPlan.buckets.map((b) =>
+          b.id === bucketId
+            ? { ...b, lineItems: b.lineItems.filter((li) => li.id !== lineItemId) }
+            : b
         ),
       },
     }));
@@ -371,6 +513,110 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
     }));
   }, []);
 
+  const addRecurringBill = useCallback((bill: Omit<RecurringBill, 'id'>) => {
+    setState((prev) => ({
+      ...prev,
+      recurringBills: [...prev.recurringBills, { ...bill, id: makeId('bill') }],
+    }));
+  }, []);
+
+  const markBillPaid = useCallback((billId: string) => {
+    setState((prev) => {
+      const bill = prev.recurringBills.find((b) => b.id === billId);
+      if (!bill) return prev;
+      const cycle = prev.settings.activeCycle;
+      const newTx: Transaction = {
+        id: makeId('tx'),
+        cycleKey: cycle,
+        kind: 'outflow',
+        title: bill.title,
+        amount: bill.amount,
+        classification: bill.classification,
+        status: 'paid',
+        occurredOn: new Date().toISOString().slice(0, 10),
+        notes: 'Logged from recurring commitment.',
+      };
+      return {
+        ...prev,
+        recurringBills: prev.recurringBills.map((b) =>
+          b.id === billId ? { ...b, lastPaidCycle: cycle } : b
+        ),
+        transactions: [newTx, ...prev.transactions],
+      };
+    });
+  }, []);
+
+  const deleteRecurringBill = useCallback((billId: string) => {
+    setState((prev) => ({
+      ...prev,
+      recurringBills: prev.recurringBills.filter((b) => b.id !== billId),
+    }));
+  }, []);
+
+  const addCooldownItem = useCallback(
+    (item: { title: string; amount: number; cooldownHours: 24 | 48 | 72; reason?: string }) => {
+      const now = new Date();
+      const unlocks = new Date(now.getTime() + item.cooldownHours * 3600 * 1000);
+      const next: CooldownItem = {
+        id: makeId('cool'),
+        title: item.title.trim(),
+        amount: item.amount,
+        cooldownHours: item.cooldownHours,
+        createdAt: now.toISOString(),
+        unlocksAt: unlocks.toISOString(),
+        status: 'cooling',
+        reason: item.reason?.trim() || undefined,
+      };
+      setState((prev) => ({
+        ...prev,
+        cooldowns: [next, ...prev.cooldowns],
+      }));
+    },
+    []
+  );
+
+  const resolveCooldownItem = useCallback((id: string, resolution: 'defended' | 'purchased') => {
+    setState((prev) => {
+      const target = prev.cooldowns.find((c) => c.id === id);
+      if (!target) return prev;
+
+      const updatedCooldowns = prev.cooldowns.map((c) =>
+        c.id === id ? { ...c, status: resolution } : c
+      );
+
+      if (resolution === 'purchased') {
+        const tx: Transaction = {
+          id: makeId('tx'),
+          cycleKey: prev.settings.activeCycle,
+          kind: 'outflow',
+          title: target.title,
+          amount: target.amount,
+          classification: 'flex',
+          status: 'paid',
+          occurredOn: new Date().toISOString().slice(0, 10),
+          notes: `Released from ${target.cooldownHours}h impulse cooldown.`,
+        };
+        return {
+          ...prev,
+          cooldowns: updatedCooldowns,
+          transactions: [tx, ...prev.transactions],
+        };
+      }
+
+      return {
+        ...prev,
+        cooldowns: updatedCooldowns,
+      };
+    });
+  }, []);
+
+  const deleteCooldownItem = useCallback((id: string) => {
+    setState((prev) => ({
+      ...prev,
+      cooldowns: prev.cooldowns.filter((c) => c.id !== id),
+    }));
+  }, []);
+
   const updateSettings = useCallback((patch: Partial<PactSettings>) => {
     setState((prev) => ({
       ...prev,
@@ -410,7 +656,7 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
         targetHorizon: String(new Date().getFullYear() + 1),
         status: item.is_purchased ? 'achieved' : 'funding',
         rationale: 'Imported via optional Synk account bridge.',
-        moodTone: 'stone',
+        moodTone: 'indigo',
         synkWishlistId: item.id,
       };
       return {
@@ -437,16 +683,21 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
       user,
       authLoading,
       supabaseReady: isSupabaseConfigured,
+      cloudSyncStatus,
       synkItems,
       synkSyncStatus,
       signInWithPassword,
       signUpWithPassword,
       signOut,
       addTransaction,
+      importTransactions,
       deleteTransaction,
+      shiftActiveCycle,
       updateResetIncome,
       addResetBucket,
       updateBucketBudget,
+      addBucketLineItem,
+      deleteBucketLineItem,
       deleteResetBucket,
       toggleResetLock,
       executeResetPlan,
@@ -461,6 +712,12 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
       checkInPact,
       togglePactStatus,
       deleteDisciplinePact,
+      addRecurringBill,
+      markBillPaid,
+      deleteRecurringBill,
+      addCooldownItem,
+      resolveCooldownItem,
+      deleteCooldownItem,
       updateSettings,
       loadSynkWishlistBridge,
       importSynkItemToVision,
@@ -471,16 +728,21 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
       hydrated,
       user,
       authLoading,
+      cloudSyncStatus,
       synkItems,
       synkSyncStatus,
       signInWithPassword,
       signUpWithPassword,
       signOut,
       addTransaction,
+      importTransactions,
       deleteTransaction,
+      shiftActiveCycle,
       updateResetIncome,
       addResetBucket,
       updateBucketBudget,
+      addBucketLineItem,
+      deleteBucketLineItem,
       deleteResetBucket,
       toggleResetLock,
       executeResetPlan,
@@ -495,6 +757,12 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
       checkInPact,
       togglePactStatus,
       deleteDisciplinePact,
+      addRecurringBill,
+      markBillPaid,
+      deleteRecurringBill,
+      addCooldownItem,
+      resolveCooldownItem,
+      deleteCooldownItem,
       updateSettings,
       loadSynkWishlistBridge,
       importSynkItemToVision,

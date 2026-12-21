@@ -1,7 +1,15 @@
 'use client';
 
 import React, { useState } from 'react';
-import { ArrowUpRight, CheckCircle2, Link2, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import {
+  ArrowUpRight,
+  CheckCircle2,
+  ImagePlus,
+  Link2,
+  Plus,
+  RefreshCw,
+  Trash2,
+} from 'lucide-react';
 import { computeVisionSummary, formatCurrency } from '@/lib/finance';
 import { usePact } from '@/lib/store';
 import type { VisionItem, VisionStatus, VisionTone } from '@/lib/types';
@@ -14,11 +22,15 @@ const STATUS_LABELS: Record<VisionStatus, string> = {
   deferred: 'Deferred',
 };
 
-const TONE_ACCENTS: Record<VisionTone, string> = {
-  pine: 'bg-[#1B4332] text-[#F8F7F4]',
-  stone: 'bg-[#2B2925] text-[#F8F7F4]',
-  ochre: 'bg-[#7C3F0E] text-[#F8F7F4]',
-  slate: 'bg-[#2E3840] text-[#F8F7F4]',
+const TONE_BACKDROPS: Record<VisionTone, string> = {
+  emerald:
+    'bg-[radial-gradient(120%_100%_at_90%_0%,rgba(16,185,129,0.45),transparent_55%),linear-gradient(145deg,#064E3B_0%,#0B1320_100%)]',
+  obsidian:
+    'bg-[radial-gradient(120%_100%_at_85%_10%,rgba(148,163,184,0.28),transparent_55%),linear-gradient(145deg,#1E293B_0%,#090D16_100%)]',
+  indigo:
+    'bg-[radial-gradient(120%_100%_at_90%_0%,rgba(99,102,241,0.5),transparent_55%),linear-gradient(145deg,#312E81_0%,#0F172A_100%)]',
+  amber:
+    'bg-[radial-gradient(120%_100%_at_90%_0%,rgba(245,158,11,0.45),transparent_55%),linear-gradient(145deg,#78350F_0%,#1C1917_100%)]',
 };
 
 export function VisionView() {
@@ -42,9 +54,11 @@ export function VisionView() {
   const [tier, setTier] = useState<1 | 2 | 3 | 4>(2);
   const [category, setCategory] = useState('');
   const [targetAmount, setTargetAmount] = useState('');
+  const [monthlyContribution, setMonthlyContribution] = useState('');
   const [targetHorizon, setTargetHorizon] = useState('Q2 2027');
   const [rationale, setRationale] = useState('');
-  const [moodTone, setMoodTone] = useState<VisionTone>('pine');
+  const [moodTone, setMoodTone] = useState<VisionTone>('emerald');
+  const [imageUrl, setImageUrl] = useState('');
 
   const [fundingId, setFundingId] = useState<string | null>(null);
   const [fundAmount, setFundAmount] = useState('');
@@ -52,6 +66,18 @@ export function VisionView() {
   const visibleItems = state.visionItems.filter((item) =>
     statusFilter === 'all' ? true : item.status === statusFilter
   );
+
+  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setImageUrl(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
 
   const handleAddVision = (e: React.FormEvent) => {
     e.preventDefault();
@@ -64,16 +90,20 @@ export function VisionView() {
       category: category.trim() || 'Milestone',
       targetAmount: target,
       savedAmount: 0,
+      monthlyContribution: Number(monthlyContribution) > 0 ? Number(monthlyContribution) : undefined,
       targetHorizon: targetHorizon.trim() || '2027',
       status: 'funding',
       rationale: rationale.trim() || 'Intentional capital upgrade.',
       moodTone,
+      imageUrl: imageUrl.trim() || null,
     });
 
     setTitle('');
     setCategory('');
     setTargetAmount('');
+    setMonthlyContribution('');
     setRationale('');
+    setImageUrl('');
     setShowAdd(false);
   };
 
@@ -86,80 +116,89 @@ export function VisionView() {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#8A857B]">
-            Tiered Upgrades & Capital Milestones
+          <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-indigo-600">
+            Tiered Upgrades & Life Capital
           </p>
-          <h1 className="font-editorial text-4xl text-[#141311] mt-1">Vision Board</h1>
+          <h1 className="text-3xl font-extrabold tracking-tight text-slate-900 mt-1">
+            Vision Board
+          </h1>
         </div>
         <button
           type="button"
           onClick={() => setShowAdd((v) => !v)}
-          className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#141311] text-[#F8F7F4] text-xs font-semibold hover:bg-[#2A2824]"
+          className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800"
         >
           <Plus className="w-3.5 h-3.5" />
-          Add Milestone
+          Pin Milestone
         </button>
       </div>
 
       {/* Vision Summary Bar */}
       <div className="pact-card p-5 grid grid-cols-2 sm:grid-cols-4 gap-4">
         <div>
-          <p className="text-[11px] uppercase tracking-[0.1em] text-[#8A857B]">Total Vision</p>
-          <p className="font-mono-num text-base sm:text-lg font-semibold text-[#141311] mt-1">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+            Total Vision
+          </p>
+          <p className="font-mono-num text-base sm:text-xl font-bold text-slate-900 mt-1">
             {formatCurrency(summary.totalTarget, currency, true)}
           </p>
         </div>
         <div>
-          <p className="text-[11px] uppercase tracking-[0.1em] text-[#8A857B]">Funded</p>
-          <p className="font-mono-num text-base sm:text-lg font-semibold text-[#1B4332] mt-1">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Funded</p>
+          <p className="font-mono-num text-base sm:text-xl font-bold text-emerald-600 mt-1">
             {formatCurrency(summary.totalSaved, currency, true)}
           </p>
         </div>
         <div>
-          <p className="text-[11px] uppercase tracking-[0.1em] text-[#8A857B]">Achieved</p>
-          <p className="font-mono-num text-base sm:text-lg font-semibold text-[#141311] mt-1">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Achieved</p>
+          <p className="font-mono-num text-base sm:text-xl font-bold text-slate-900 mt-1">
             {summary.achievedCount}
           </p>
         </div>
         <div>
-          <p className="text-[11px] uppercase tracking-[0.1em] text-[#8A857B]">Deferred</p>
-          <p className="font-mono-num text-base sm:text-lg font-semibold text-[#9A5012] mt-1">
-            {summary.deferredCount}
+          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+            Completion
+          </p>
+          <p className="font-mono-num text-base sm:text-xl font-bold text-indigo-600 mt-1">
+            {summary.completionPercent}%
           </p>
         </div>
       </div>
 
       {/* Optional Synk Bridge Bar */}
       {synkBridgeEnabled && (
-        <div className="pact-card-muted p-4 space-y-3">
+        <div className="pact-card p-4 bg-slate-50/90 space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Link2 className="w-4 h-4 text-[#1B4332]" />
+            <div className="flex items-center gap-2.5">
+              <div className="h-8 w-8 rounded-xl bg-indigo-50 flex items-center justify-center">
+                <Link2 className="w-4 h-4 text-indigo-600" />
+              </div>
               <div>
-                <p className="text-xs font-semibold text-[#141311]">Synk Wishlist Bridge</p>
-                <p className="text-[11px] text-[#5E5A52]">
-                  Optional read-only pull from your shared Supabase account.
+                <p className="text-xs font-bold text-slate-900">Synk Wishlist Bridge</p>
+                <p className="text-[11px] text-slate-500">
+                  Pull wishlist items from your shared Supabase account into Pact.
                 </p>
               </div>
             </div>
             <button
               type="button"
               onClick={loadSynkWishlistBridge}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-[#E5E1D8] text-xs font-semibold text-[#141311] hover:bg-[#F8F7F4]"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-800 hover:bg-slate-50"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${synkSyncStatus === 'loading' ? 'animate-spin' : ''}`} />
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${synkSyncStatus === 'loading' ? 'animate-spin' : ''}`}
+              />
               {synkSyncStatus === 'loading' ? 'Checking...' : 'Check Synk Wishlist'}
             </button>
           </div>
 
           {synkSyncStatus === 'unavailable' && (
-            <p className="text-xs text-[#8A857B]">
-              Sign in with your shared Supabase account to pull Synk wishlist items. Pact continues
-              working independently without it.
+            <p className="text-xs text-slate-500">
+              Sign in with your shared Supabase account to pull Synk wishlist items.
             </p>
           )}
 
@@ -168,18 +207,18 @@ export function VisionView() {
               {synkItems.map((item) => (
                 <div
                   key={item.id}
-                  className="flex items-center justify-between px-3 py-2 rounded-xl bg-white border border-[#E5E1D8]"
+                  className="flex items-center justify-between px-3 py-2 rounded-xl bg-white border border-slate-200"
                 >
                   <div className="min-w-0">
-                    <p className="text-xs font-semibold text-[#141311] truncate">{item.title}</p>
-                    <p className="text-[11px] font-mono-num text-[#8A857B]">
+                    <p className="text-xs font-semibold text-slate-900 truncate">{item.title}</p>
+                    <p className="text-[11px] font-mono-num text-slate-500">
                       {formatCurrency(item.target_amount, currency)}
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={() => importSynkItemToVision(item)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#141311] text-white text-[11px] font-semibold"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-semibold"
                   >
                     Import
                     <ArrowUpRight className="w-3 h-3" />
@@ -193,16 +232,16 @@ export function VisionView() {
 
       {/* Add Vision Form */}
       {showAdd && (
-        <form onSubmit={handleAddVision} className="pact-card p-5 space-y-4">
-          <h2 className="text-sm font-semibold text-[#141311]">Add Vision Milestone</h2>
+        <form onSubmit={handleAddVision} className="pact-card p-6 space-y-4">
+          <h2 className="text-sm font-bold text-slate-900">Pin New Vision Milestone</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <input
               type="text"
               required
-              placeholder="Milestone title (e.g. Standing Desk, Emergency Vault)"
+              placeholder="Milestone title (e.g. Standing Cooker, Emergency Vault)"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              className="px-3.5 py-2.5 text-sm bg-[#F8F7F4] border border-[#E5E1D8] rounded-xl focus:outline-none focus:border-[#141311]"
+              className="px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-slate-900"
             />
             <input
               type="number"
@@ -212,61 +251,89 @@ export function VisionView() {
               placeholder={`Target Cost (${currency})`}
               value={targetAmount}
               onChange={(e) => setTargetAmount(e.target.value)}
-              className="px-3.5 py-2.5 text-sm font-mono-num bg-[#F8F7F4] border border-[#E5E1D8] rounded-xl focus:outline-none focus:border-[#141311]"
+              className="px-3.5 py-2.5 text-sm font-mono-num bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-slate-900"
             />
             <select
               value={tier}
               onChange={(e) => setTier(Number(e.target.value) as 1 | 2 | 3 | 4)}
-              className="px-3.5 py-2.5 text-sm bg-[#F8F7F4] border border-[#E5E1D8] rounded-xl focus:outline-none focus:border-[#141311]"
+              className="px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl"
             >
               <option value={1}>Tier 1 — Foundation & Safety</option>
               <option value={2}>Tier 2 — Home & Daily Craft</option>
-              <option value={3}>Tier 3 — Growth & Distribution</option>
-              <option value={4}>Tier 4 — Long-Term Horizon</option>
+              <option value={3}>Tier 3 — Growth & Builder Stack</option>
+              <option value={4}>Tier 4 — Freedom Horizon</option>
             </select>
             <input
-              type="text"
-              placeholder="Target Horizon (e.g. Q2 2027)"
-              value={targetHorizon}
-              onChange={(e) => setTargetHorizon(e.target.value)}
-              className="px-3.5 py-2.5 text-sm bg-[#F8F7F4] border border-[#E5E1D8] rounded-xl focus:outline-none focus:border-[#141311]"
+              type="number"
+              min="0"
+              step="100"
+              placeholder={`Monthly Pace (${currency}/mo, optional)`}
+              value={monthlyContribution}
+              onChange={(e) => setMonthlyContribution(e.target.value)}
+              className="px-3.5 py-2.5 text-sm font-mono-num bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-slate-900"
             />
             <input
               type="text"
-              placeholder="Category (e.g. Home, Builder Stack)"
+              placeholder="Category (e.g. Home, Distribution)"
               value={category}
               onChange={(e) => setCategory(e.target.value)}
-              className="px-3.5 py-2.5 text-sm bg-[#F8F7F4] border border-[#E5E1D8] rounded-xl focus:outline-none focus:border-[#141311]"
+              className="px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-slate-900"
             />
+            <input
+              type="text"
+              placeholder="Target Horizon (e.g. Q3 2027)"
+              value={targetHorizon}
+              onChange={(e) => setTargetHorizon(e.target.value)}
+              className="px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-slate-900"
+            />
+            <div className="flex gap-2">
+              <input
+                type="url"
+                placeholder="Cover image URL (optional)"
+                value={imageUrl.startsWith('data:') ? '' : imageUrl}
+                onChange={(e) => setImageUrl(e.target.value)}
+                className="flex-1 px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-slate-900"
+              />
+              <label className="shrink-0 inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-semibold hover:bg-slate-200 cursor-pointer">
+                <ImagePlus className="w-4 h-4" />
+                Photo
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={handleImageUpload}
+                  className="hidden"
+                />
+              </label>
+            </div>
             <select
               value={moodTone}
               onChange={(e) => setMoodTone(e.target.value as VisionTone)}
-              className="px-3.5 py-2.5 text-sm bg-[#F8F7F4] border border-[#E5E1D8] rounded-xl focus:outline-none focus:border-[#141311]"
+              className="px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl"
             >
-              <option value="pine">Tone: Deep Pine</option>
-              <option value="stone">Tone: Warm Charcoal</option>
-              <option value="ochre">Tone: Burnished Ochre</option>
-              <option value="slate">Tone: Architectural Slate</option>
+              <option value="emerald">Backdrop: Deep Emerald</option>
+              <option value="obsidian">Backdrop: Midnight Carbon</option>
+              <option value="indigo">Backdrop: Electric Indigo</option>
+              <option value="amber">Backdrop: Warm Amber</option>
             </select>
             <input
               type="text"
-              placeholder="Why this matters (discipline rationale)"
+              placeholder="Why this upgrade matters..."
               value={rationale}
               onChange={(e) => setRationale(e.target.value)}
-              className="sm:col-span-2 px-3.5 py-2.5 text-sm bg-[#F8F7F4] border border-[#E5E1D8] rounded-xl focus:outline-none focus:border-[#141311]"
+              className="sm:col-span-2 px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-slate-900"
             />
           </div>
           <div className="flex justify-end gap-2">
             <button
               type="button"
               onClick={() => setShowAdd(false)}
-              className="px-3.5 py-2 text-xs font-medium text-[#5E5A52]"
+              className="px-3.5 py-2 text-xs font-semibold text-slate-500"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="px-4 py-2 rounded-xl bg-[#141311] text-white text-xs font-semibold"
+              className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold"
             >
               Pin to Board
             </button>
@@ -281,10 +348,10 @@ export function VisionView() {
             key={st}
             type="button"
             onClick={() => setStatusFilter(st)}
-            className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
+            className={`shrink-0 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all ${
               statusFilter === st
-                ? 'bg-[#141311] text-[#F8F7F4] border-[#141311]'
-                : 'bg-white text-[#5E5A52] border-[#E5E1D8] hover:text-[#141311]'
+                ? 'bg-slate-900 text-white'
+                : 'bg-white text-slate-600 border border-slate-200 hover:text-slate-900'
             }`}
           >
             {st === 'all' ? 'All Milestones' : STATUS_LABELS[st]}
@@ -292,140 +359,176 @@ export function VisionView() {
         ))}
       </div>
 
-      {/* Editorial Vision Grid */}
+      {/* Living Visual Vision Grid */}
       {visibleItems.length === 0 ? (
-        <div className="pact-card p-10 text-center space-y-2">
-          <p className="text-sm font-medium text-[#141311]">Your vision board is empty.</p>
-          <p className="text-xs text-[#8A857B]">
-            Add your first capital milestone or tiered upgrade to start tracking progress.
+        <div className="pact-card p-12 text-center space-y-3">
+          <p className="text-sm font-bold text-slate-800">Your vision board is empty</p>
+          <p className="text-xs text-slate-400 max-w-md mx-auto">
+            Pin real photos and capital milestones across Tiers 1 to 4. Fund them incrementally and
+            watch your discipline turn into tangible life upgrades.
           </p>
+          <button
+            type="button"
+            onClick={() => setShowAdd(true)}
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-semibold"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Pin First Milestone
+          </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           {visibleItems.map((item) => {
-          const pct =
-            item.targetAmount > 0
-              ? Math.min(
-                  100,
-                  Math.round(
-                    ((item.status === 'achieved' ? item.targetAmount : item.savedAmount) /
-                      item.targetAmount) *
-                      100
-                  )
-                )
-              : 100;
+            const funded = item.status === 'achieved' ? item.targetAmount : item.savedAmount;
+            const remaining = Math.max(0, item.targetAmount - funded);
+            const pct =
+              item.targetAmount > 0 ? Math.min(100, Math.round((funded / item.targetAmount) * 100)) : 100;
+            const monthsEta =
+              item.monthlyContribution && item.monthlyContribution > 0 && remaining > 0
+                ? Math.ceil(remaining / item.monthlyContribution)
+                : null;
 
-          return (
-            <article key={item.id} className="pact-card overflow-hidden flex flex-col justify-between">
-              {/* Architectural Editorial Header */}
-              <div className={`px-5 py-5 ${TONE_ACCENTS[item.moodTone]}`}>
-                <div className="flex items-center justify-between text-[11px] uppercase tracking-[0.14em] opacity-80">
-                  <span>
-                    Tier {item.tier} · {item.category}
-                  </span>
-                  <span className="font-mono-num">{item.targetHorizon}</span>
-                </div>
-                <h2 className="font-editorial text-3xl mt-2 leading-tight">{item.title}</h2>
-              </div>
-
-              <div className="p-5 flex-1 flex flex-col justify-between space-y-4">
-                <p className="text-xs text-[#5E5A52] leading-relaxed">{item.rationale}</p>
-
-                <div className="space-y-2">
-                  <div className="flex items-baseline justify-between text-xs">
-                    <span className="font-mono-num font-semibold text-[#141311]">
-                      {formatCurrency(
-                        item.status === 'achieved' ? item.targetAmount : item.savedAmount,
-                        currency
-                      )}
-                    </span>
-                    <span className="font-mono-num text-[#8A857B]">
-                      of {formatCurrency(item.targetAmount, currency)} ({pct}%)
-                    </span>
-                  </div>
-                  <div className="h-1.5 rounded-full bg-[#F1EFEA] overflow-hidden">
-                    <div
-                      className="h-full rounded-full bg-[#1B4332] transition-all"
-                      style={{ width: `${pct}%` }}
-                    />
-                  </div>
-                </div>
-
-                {/* Footer Actions */}
-                <div className="pt-3 border-t border-[#E5E1D8] flex flex-wrap items-center justify-between gap-2">
-                  {item.status === 'achieved' ? (
-                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1B4332]">
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      Achieved
-                    </span>
-                  ) : fundingId === item.id ? (
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        type="number"
-                        min="1"
-                        step="100"
-                        placeholder="Amount"
-                        value={fundAmount}
-                        onChange={(e) => setFundAmount(e.target.value)}
-                        className="w-28 px-2.5 py-1 text-xs font-mono-num bg-[#F8F7F4] border border-[#E5E1D8] rounded-lg focus:outline-none focus:border-[#141311]"
+            return (
+              <article
+                key={item.id}
+                className="pact-card pact-card-interactive overflow-hidden flex flex-col justify-between"
+              >
+                {/* Visual Cover Hero */}
+                <div
+                  className={`relative h-44 p-5 flex flex-col justify-between text-white overflow-hidden ${
+                    !item.imageUrl ? TONE_BACKDROPS[item.moodTone] : 'bg-slate-900'
+                  }`}
+                >
+                  {item.imageUrl && (
+                    <>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={item.imageUrl}
+                        alt={item.title}
+                        className="absolute inset-0 w-full h-full object-cover"
                       />
-                      <button
-                        type="button"
-                        onClick={() => handleFund(item)}
-                        className="px-2.5 py-1 rounded-lg bg-[#1B4332] text-white text-xs font-semibold"
-                      >
-                        Add
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setFundingId(null)}
-                        className="px-1.5 py-1 text-xs text-[#5E5A52]"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setFundingId(item.id);
-                          setFundAmount('1000');
-                        }}
-                        className="px-3 py-1.5 rounded-lg bg-[#141311] text-white text-xs font-semibold hover:bg-[#2A2824]"
-                      >
-                        + Fund
-                      </button>
-                      <select
-                        value={item.status}
-                        onChange={(e) =>
-                          updateVisionStatus(item.id, e.target.value as VisionStatus)
-                        }
-                        className="px-2.5 py-1.5 rounded-lg bg-[#F8F7F4] border border-[#E5E1D8] text-xs font-medium text-[#5E5A52]"
-                        aria-label={`Status for ${item.title}`}
-                      >
-                        <option value="dreaming">Horizon</option>
-                        <option value="funding">Funding</option>
-                        <option value="locked">Locked</option>
-                        <option value="deferred">Deferred</option>
-                        <option value="achieved">Achieved</option>
-                      </select>
-                    </div>
+                      <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/35 to-slate-950/20" />
+                    </>
                   )}
 
-                  <button
-                    type="button"
-                    onClick={() => deleteVisionItem(item.id)}
-                    className="p-1.5 rounded-lg text-[#A39E93] hover:text-[#991B1B] hover:bg-[#FCECEC]"
-                    aria-label={`Delete ${item.title}`}
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  <div className="relative z-10 flex items-center justify-between">
+                    <span className="px-2.5 py-1 rounded-full bg-black/35 backdrop-blur-md border border-white/15 text-[10px] font-bold uppercase tracking-wider text-white">
+                      Tier {item.tier} · {item.category}
+                    </span>
+                    <span className="px-2.5 py-1 rounded-full bg-black/35 backdrop-blur-md border border-white/15 font-mono-num text-[10px] font-semibold text-white">
+                      {item.targetHorizon}
+                    </span>
+                  </div>
+
+                  <div className="relative z-10">
+                    <h2 className="text-xl font-extrabold tracking-tight leading-snug">
+                      {item.title}
+                    </h2>
+                    {monthsEta && (
+                      <p className="text-[11px] text-emerald-300 font-medium mt-0.5">
+                        At {formatCurrency(item.monthlyContribution ?? 0, currency, true)}/mo ·{' '}
+                        {monthsEta} {monthsEta === 1 ? 'month' : 'months'} to target
+                      </p>
+                    )}
+                  </div>
                 </div>
-              </div>
-            </article>
-          );
-        })}
+
+                {/* Body */}
+                <div className="p-5 flex-1 flex flex-col justify-between space-y-4">
+                  <p className="text-xs text-slate-500 leading-relaxed">{item.rationale}</p>
+
+                  <div className="space-y-2">
+                    <div className="flex items-baseline justify-between text-xs">
+                      <span className="font-mono-num font-bold text-slate-900">
+                        {formatCurrency(funded, currency)}
+                      </span>
+                      <span className="font-mono-num text-slate-400">
+                        of {formatCurrency(item.targetAmount, currency)} ({pct}%)
+                      </span>
+                    </div>
+                    <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400 transition-all duration-500"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Actions */}
+                  <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                    {item.status === 'achieved' ? (
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700">
+                        <CheckCircle2 className="w-4 h-4" />
+                        Achieved
+                      </span>
+                    ) : fundingId === item.id ? (
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="number"
+                          min="1"
+                          step="100"
+                          placeholder="Amount"
+                          value={fundAmount}
+                          onChange={(e) => setFundAmount(e.target.value)}
+                          className="w-28 px-2.5 py-1.5 text-xs font-mono-num bg-slate-50 border border-slate-200 rounded-lg"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleFund(item)}
+                          className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold"
+                        >
+                          Add
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setFundingId(null)}
+                          className="px-1.5 py-1 text-xs text-slate-500"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFundingId(item.id);
+                            setFundAmount('1000');
+                          }}
+                          className="px-3.5 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800"
+                        >
+                          + Fund
+                        </button>
+                        <select
+                          value={item.status}
+                          onChange={(e) =>
+                            updateVisionStatus(item.id, e.target.value as VisionStatus)
+                          }
+                          className="px-2.5 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-600"
+                          aria-label={`Status for ${item.title}`}
+                        >
+                          <option value="dreaming">Horizon</option>
+                          <option value="funding">Funding</option>
+                          <option value="locked">Locked</option>
+                          <option value="deferred">Deferred</option>
+                          <option value="achieved">Achieved</option>
+                        </select>
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => deleteVisionItem(item.id)}
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                      aria-label={`Delete ${item.title}`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
         </div>
       )}
     </div>

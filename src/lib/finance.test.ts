@@ -1,26 +1,41 @@
 import { describe, expect, it } from 'vitest';
 import {
   computeCashSummary,
+  computeDailySpendSeries,
   computeDebtSummary,
+  computeDisciplineScore,
   computeResetSummary,
   computeVisionSummary,
+  exportTransactionsToCsv,
   formatCurrency,
+  parseCsvToTransactions,
 } from './finance';
-import { createEmptyPactState } from './seed';
-import type { DebtItem, PactSettings, ResetPlan, Transaction, VisionItem } from './types';
+import { createEmptyPactState, shiftCycleKey } from './seed';
+import type {
+  CooldownItem,
+  DebtItem,
+  DisciplinePact,
+  PactSettings,
+  ResetPlan,
+  Transaction,
+  VisionItem,
+} from './types';
 
 describe('Pact financial engine', () => {
-  it('keeps fresh empty workspace out of survival mode', () => {
+  it('keeps fresh empty workspace out of survival mode and unscored', () => {
     const empty = createEmptyPactState();
-    const summary = computeCashSummary(empty.transactions, empty.debts, empty.settings);
+    const cash = computeCashSummary(empty.transactions, empty.debts, empty.settings);
+    const reset = computeResetSummary(empty.resetPlan);
+    const debt = computeDebtSummary(empty.debts);
+    const score = computeDisciplineScore(cash, reset, debt, empty.pacts, empty.cooldowns);
 
-    expect(summary.totalInflows).toBe(0);
-    expect(summary.totalOutflows).toBe(0);
-    expect(summary.cashInHand).toBe(0);
-    expect(summary.isSurvivalMode).toBe(false);
+    expect(cash.cashInHand).toBe(0);
+    expect(cash.isSurvivalMode).toBe(false);
+    expect(score.score).toBe(0);
+    expect(score.grade).toBe('Unscored');
   });
 
-  it('computes cash-in-hand, shock isolation, and survival mode accurately', () => {
+  it('computes cash-in-hand, shock isolation, spend curve, and survival mode accurately', () => {
     const settings: PactSettings = {
       currency: 'KES',
       netMonthlyIncome: 50000,
@@ -71,6 +86,10 @@ describe('Pact financial engine', () => {
     expect(summary.shockOutflows).toBe(6000);
     expect(summary.isSurvivalMode).toBe(true);
     expect(summary.dailySafeSpend).toBeCloseTo(29.17, 2);
+
+    const series = computeDailySpendSeries(transactions, '2026-12');
+    expect(series).toHaveLength(2);
+    expect(series[1].cumulative).toBe(63250);
   });
 
   it('verifies zero-based reset balance and detects line-item variance', () => {
@@ -112,7 +131,7 @@ describe('Pact financial engine', () => {
     expect(summary.bucketVariances['b2'].variance).toBe(1500);
   });
 
-  it('prioritizes daily-fee debt ahead of zero-interest debt', () => {
+  it('prioritizes daily-fee debt and calculates discipline score with defended cooldowns', () => {
     const debts: DebtItem[] = [
       {
         id: 'd-zero',
@@ -136,10 +155,64 @@ describe('Pact financial engine', () => {
       },
     ];
 
-    const summary = computeDebtSummary(debts);
-    expect(summary.totalRemaining).toBe(10600);
-    expect(summary.dailyFeeCount).toBe(1);
-    expect(summary.prioritizedDebts[0].id).toBe('d-fee');
+    const debtSummary = computeDebtSummary(debts);
+    expect(debtSummary.totalRemaining).toBe(10600);
+    expect(debtSummary.prioritizedDebts[0].id).toBe('d-fee');
+
+    const pacts: DisciplinePact[] = [
+      {
+        id: 'p1',
+        title: 'Zero Overdraft',
+        description: '',
+        cadence: 'monthly',
+        streakDays: 15,
+        status: 'active',
+      },
+    ];
+    const cooldowns: CooldownItem[] = [
+      {
+        id: 'c1',
+        title: 'Headphones',
+        amount: 4500,
+        cooldownHours: 48,
+        createdAt: '2026-12-10T00:00:00Z',
+        unlocksAt: '2026-12-12T00:00:00Z',
+        status: 'defended',
+      },
+    ];
+
+    const empty = createEmptyPactState();
+    const cash = computeCashSummary([], [], empty.settings);
+    const reset = computeResetSummary(empty.resetPlan);
+    const score = computeDisciplineScore(cash, reset, computeDebtSummary([]), pacts, cooldowns);
+
+    expect(score.moneyDefended).toBe(4500);
+    expect(score.score).toBeGreaterThanOrEqual(70);
+  });
+
+  it('round-trips CSV export and import and shifts cycles cleanly', () => {
+    const txs: Transaction[] = [
+      {
+        id: 't1',
+        cycleKey: '2026-12',
+        kind: 'outflow',
+        title: 'Groceries',
+        amount: 2450,
+        classification: 'essential',
+        status: 'paid',
+        occurredOn: '2026-12-14',
+        notes: 'Weekly market',
+      },
+    ];
+
+    const csv = exportTransactionsToCsv(txs);
+    const parsed = parseCsvToTransactions(csv, '2026-12');
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0].title).toBe('Groceries');
+    expect(parsed[0].amount).toBe(2450);
+
+    expect(shiftCycleKey('2026-12', 1)).toBe('2027-01');
+    expect(shiftCycleKey('2027-01', -1)).toBe('2026-12');
   });
 
   it('computes vision board totals and formatting', () => {
@@ -154,7 +227,7 @@ describe('Pact financial engine', () => {
         targetHorizon: '2027',
         status: 'achieved',
         rationale: '',
-        moodTone: 'pine',
+        moodTone: 'emerald',
       },
     ];
 

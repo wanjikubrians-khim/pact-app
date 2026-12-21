@@ -200,6 +200,18 @@ alter table public.pact_rules enable row level security;
 create policy pact_rules_all_own on public.pact_rules
   for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 
+-- 8. FULL WORKSPACE SNAPSHOT SYNC (Fast bidirectional cloud sync for all Pact state)
+create table if not exists public.pact_workspaces (
+  user_id uuid references auth.users on delete cascade primary key,
+  payload jsonb not null default '{}'::jsonb,
+  updated_at timestamptz default timezone('utc'::text, now()) not null
+);
+
+alter table public.pact_workspaces enable row level security;
+
+create policy pact_workspaces_all_own on public.pact_workspaces
+  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
 -- 8. OPTIONAL SYNK WISHLIST BRIDGE (Safe when Synk is not installed)
 create or replace function public.get_synk_wishlist_bridge()
 returns table (

@@ -65,7 +65,7 @@ export interface DebtItem {
 }
 
 export type VisionStatus = 'dreaming' | 'funding' | 'locked' | 'achieved' | 'deferred';
-export type VisionTone = 'pine' | 'stone' | 'ochre' | 'slate';
+export type VisionTone = 'emerald' | 'obsidian' | 'indigo' | 'amber';
 
 export interface VisionItem {
   id: string;
@@ -74,10 +74,12 @@ export interface VisionItem {
   category: string;
   targetAmount: number;
   savedAmount: number;
+  monthlyContribution?: number;
   targetHorizon: string;
   status: VisionStatus;
   rationale: string;
   moodTone: VisionTone;
+  imageUrl?: string | null;
   synkWishlistId?: string | null;
 }
 
@@ -88,6 +90,26 @@ export interface DisciplinePact {
   cadence: 'daily' | 'weekly' | 'monthly' | 'permanent';
   streakDays: number;
   status: 'active' | 'honored' | 'breached';
+}
+
+export interface RecurringBill {
+  id: string;
+  title: string;
+  amount: number;
+  dueDay: number; // 1-31
+  classification: TransactionClassification;
+  lastPaidCycle?: string | null;
+}
+
+export interface CooldownItem {
+  id: string;
+  title: string;
+  amount: number;
+  cooldownHours: 24 | 48 | 72;
+  createdAt: string; // ISO
+  unlocksAt: string; // ISO
+  status: 'cooling' | 'defended' | 'purchased';
+  reason?: string;
 }
 
 export interface PactSettings {
@@ -115,6 +137,8 @@ export interface PactState {
   debts: DebtItem[];
   visionItems: VisionItem[];
   pacts: DisciplinePact[];
+  recurringBills: RecurringBill[];
+  cooldowns: CooldownItem[];
 }
 
 export type NavTab = 'pulse' | 'ledger' | 'reset' | 'debt' | 'vision';
