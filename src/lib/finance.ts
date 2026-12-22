@@ -153,10 +153,31 @@ export function computeWalletBalances(
 
   const defaultWalletId = wallets[0]?.id;
 
+  // Smart resolver: if a sub-account was deleted (e.g. duplicate "Ziidi mmf" removed),
+  // match by sub-account name in the transaction title so funds are never lost,
+  // or fall back to the parent wallet.
+  const resolveValidEndpoint = (rawId: string | undefined, txTitle: string): string | undefined => {
+    if (!rawId) return undefined;
+    if (rawId in endpointBalances) return rawId;
+    const subRef = parseSubEndpointId(rawId);
+    if (!subRef) return undefined;
+    const parent = wallets.find((w) => w.id === subRef.walletId);
+    if (!parent) return undefined;
+    const lowerTitle = txTitle.toLowerCase();
+    const matchedSub = (parent.subAccounts ?? []).find((s) => {
+      const sName = s.name.toLowerCase();
+      const firstWord = sName.split(/\s+/)[0];
+      return lowerTitle.includes(sName) || (firstWord.length >= 4 && lowerTitle.includes(firstWord));
+    });
+    if (matchedSub) {
+      return makeSubEndpointId(parent.id, matchedSub.id);
+    }
+    return parent.id;
+  };
+
   for (const tx of transactions) {
     if (tx.status === 'deferred') continue;
-    const sourceId =
-      tx.walletId && tx.walletId in endpointBalances ? tx.walletId : defaultWalletId;
+    const sourceId = resolveValidEndpoint(tx.walletId, tx.title) ?? defaultWalletId;
     if (!sourceId) continue;
 
     if (tx.kind === 'inflow') {
@@ -166,8 +187,9 @@ export function computeWalletBalances(
     } else if (tx.kind === 'transfer') {
       const fee = tx.transferFee ?? 0;
       endpointBalances[sourceId] = (endpointBalances[sourceId] ?? 0) - (tx.amount + fee);
-      if (tx.toWalletId && tx.toWalletId in endpointBalances) {
-        endpointBalances[tx.toWalletId] = (endpointBalances[tx.toWalletId] ?? 0) + tx.amount;
+      const destId = resolveValidEndpoint(tx.toWalletId, tx.title);
+      if (destId && destId in endpointBalances) {
+        endpointBalances[destId] = (endpointBalances[destId] ?? 0) + tx.amount;
       }
     }
   }

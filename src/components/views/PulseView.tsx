@@ -533,9 +533,21 @@ export function PulseView({ onNavigate, onOpenWalletLedger, onOpenQuickLog }: Pu
         const handleAddSubAccount = (e: React.FormEvent) => {
           e.preventDefault();
           if (!liveWallet || !newSubName.trim()) return;
+          const clean = newSubName.trim();
+          const duplicate = (liveWallet.subAccounts ?? []).some(
+            (s) => s.name.trim().toLowerCase() === clean.toLowerCase()
+          );
+          if (duplicate) {
+            toast({
+              title: 'Already exists',
+              description: `"${clean}" is already in ${liveWallet.name}.`,
+              tone: 'warning',
+            });
+            return;
+          }
           const nextSub: WalletSubAccount = {
             id: `sub-${Date.now()}`,
-            name: newSubName.trim(),
+            name: clean,
             kind: newSubKind,
             balance: 0,
           };
@@ -893,7 +905,7 @@ export function PulseView({ onNavigate, onOpenWalletLedger, onOpenQuickLog }: Pu
                           })}
                         </div>
 
-                        {/* Spacious Full-Width Action Panel for Selected Sub-Account */}
+                        {/* Dedicated Popup Modal for Selected Sub-Account */}
                         {editingSubId && (() => {
                           const activeSub = (liveWallet.subAccounts ?? []).find(
                             (s) => s.id === editingSubId
@@ -904,83 +916,96 @@ export function PulseView({ onNavigate, onOpenWalletLedger, onOpenQuickLog }: Pu
                             walletMetrics?.subBalances[activeSub.id] ?? activeSub.balance;
 
                           return (
-                            <div className="bg-white rounded-[22px] border border-slate-200/80 p-4 space-y-3.5 shadow-xs animate-pact-in">
-                              <div className="flex items-center justify-between">
-                                <div>
-                                  <p className="text-sm font-bold text-slate-900">
-                                    {activeSub.name}
-                                  </p>
-                                  <p className="text-xs font-mono-num text-slate-500 mt-0.5">
-                                    Balance: {mask(liveSubBal)}
-                                  </p>
+                            <div
+                              className="fixed inset-0 z-[70] flex items-start sm:items-center justify-center bg-slate-950/55 backdrop-blur-[3px] pt-16 px-4 pb-4 sm:p-4"
+                              role="dialog"
+                              aria-modal="true"
+                              aria-label={activeSub.name}
+                              onClick={() => setEditingSubId(null)}
+                            >
+                              <div
+                                className="w-full max-w-sm bg-white rounded-[26px] border border-slate-200/80 p-5 space-y-4 shadow-2xl animate-pact-in"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <div className="flex items-center justify-between gap-3">
+                                  <div className="min-w-0">
+                                    <p className="text-base font-bold text-slate-900 truncate">
+                                      {activeSub.name}
+                                    </p>
+                                    <p className="text-xs font-mono-num text-slate-500 mt-0.5">
+                                      Balance: {mask(liveSubBal)}
+                                    </p>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingSubId(null)}
+                                    className="h-8 w-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-500 shrink-0"
+                                    aria-label="Close popup"
+                                  >
+                                    <X className="w-4 h-4" />
+                                  </button>
                                 </div>
-                                <button
-                                  type="button"
-                                  onClick={() => setEditingSubId(null)}
-                                  className="h-7 w-7 rounded-full bg-slate-100 flex items-center justify-center text-slate-500"
-                                  aria-label="Close panel"
-                                >
-                                  <X className="w-3.5 h-3.5" />
-                                </button>
+
+                                {activeSub.kind !== 'loan' && (
+                                  <div className="grid grid-cols-2 gap-2.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setEditingSubId(null);
+                                        setWalletSheetOpen(false);
+                                        onOpenQuickLog('transfer', liveWallet.id, subEp);
+                                      }}
+                                      className="py-2.5 px-3 rounded-xl bg-emerald-50 text-emerald-700 text-xs font-semibold hover:bg-emerald-100 transition-colors"
+                                    >
+                                      Deposit
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setEditingSubId(null);
+                                        setWalletSheetOpen(false);
+                                        onOpenQuickLog('transfer', subEp, liveWallet.id);
+                                      }}
+                                      className="py-2.5 px-3 rounded-xl bg-slate-100 text-slate-800 text-xs font-semibold hover:bg-slate-200/80 transition-colors"
+                                    >
+                                      Withdraw
+                                    </button>
+                                  </div>
+                                )}
+
+                                <div className="pt-3 border-t border-slate-100 space-y-2">
+                                  <label className="block text-xs font-medium text-slate-500">
+                                    Starting / Reconciled Balance ({currency})
+                                  </label>
+                                  <div className="flex items-center gap-2">
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      step="0.01"
+                                      value={subBalanceInput}
+                                      onChange={(e) => setSubBalanceInput(e.target.value)}
+                                      className="min-w-0 flex-1 px-3.5 py-2.5 text-sm font-mono-num bg-slate-50 rounded-xl focus:outline-none"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => handleSaveSubBalance(activeSub)}
+                                      className="shrink-0 px-4 py-2.5 rounded-xl bg-[#0B0F17] text-white text-xs font-semibold"
+                                    >
+                                      Save
+                                    </button>
+                                  </div>
+                                </div>
+
+                                {!CORE_SUB_IDS.has(activeSub.id) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteSubAccount(activeSub.id)}
+                                    className="w-full py-2 text-xs font-semibold text-rose-600"
+                                  >
+                                    Remove {activeSub.name}
+                                  </button>
+                                )}
                               </div>
-
-                              {activeSub.kind !== 'loan' && (
-                                <div className="grid grid-cols-2 gap-2">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setWalletSheetOpen(false);
-                                      onOpenQuickLog('transfer', liveWallet.id, subEp);
-                                    }}
-                                    className="py-2.5 px-3 rounded-xl bg-emerald-50 text-emerald-700 text-xs font-semibold hover:bg-emerald-100 transition-colors"
-                                  >
-                                    Deposit to {activeSub.name}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setWalletSheetOpen(false);
-                                      onOpenQuickLog('transfer', subEp, liveWallet.id);
-                                    }}
-                                    className="py-2.5 px-3 rounded-xl bg-slate-100 text-slate-800 text-xs font-semibold hover:bg-slate-200/80 transition-colors"
-                                  >
-                                    Withdraw to Main
-                                  </button>
-                                </div>
-                              )}
-
-                              <div className="pt-2 border-t border-slate-100 space-y-2">
-                                <label className="block text-[11px] font-medium text-slate-400">
-                                  Starting / Reconciled Balance ({currency})
-                                </label>
-                                <div className="flex items-center gap-2">
-                                  <input
-                                    type="number"
-                                    min="0"
-                                    step="0.01"
-                                    value={subBalanceInput}
-                                    onChange={(e) => setSubBalanceInput(e.target.value)}
-                                    className="flex-1 px-3 py-2 text-sm font-mono-num bg-slate-50 rounded-xl focus:outline-none"
-                                  />
-                                  <button
-                                    type="button"
-                                    onClick={() => handleSaveSubBalance(activeSub)}
-                                    className="px-4 py-2 rounded-xl bg-[#0B0F17] text-white text-xs font-semibold"
-                                  >
-                                    Save
-                                  </button>
-                                </div>
-                              </div>
-
-                              {!CORE_SUB_IDS.has(activeSub.id) && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteSubAccount(activeSub.id)}
-                                  className="w-full py-2 text-xs font-semibold text-rose-600"
-                                >
-                                  Remove {activeSub.name}
-                                </button>
-                              )}
                             </div>
                           );
                         })()}
