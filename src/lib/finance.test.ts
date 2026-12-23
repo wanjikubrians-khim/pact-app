@@ -451,5 +451,15 @@ describe('Pact financial engine', () => {
     });
     expect(reconciled?.reason).toBe('reconcile');
     expect(reconciled?.match.id).toBe('debt-nick-7k');
+
+    // Bank Paybill SMS parsed as 'transfer' still reconciles against manual debt 'outflow'
+    const bankPaybillReconciled = findDuplicateTransaction([debtTx], {
+      kind: 'transfer',
+      title: 'M-Pesa to Equity Bank',
+      amount: 7000,
+      occurredOn: '2026-12-22',
+    });
+    expect(bankPaybillReconciled?.reason).toBe('reconcile');
+    expect(bankPaybillReconciled?.match.id).toBe('debt-nick-7k');
   });
 });

@@ -586,11 +586,11 @@ export function PulseView({ onNavigate, onOpenWalletLedger, onOpenQuickLog }: Pu
           updateTransaction(existing.id, {
             reference: parsedSmsPreview.reference ?? existing.reference,
             fee:
-              parsedSmsPreview.kind !== 'transfer' && parsedSmsPreview.fee > 0
+              existing.kind !== 'transfer' && parsedSmsPreview.fee > 0
                 ? parsedSmsPreview.fee
                 : existing.fee,
             transferFee:
-              parsedSmsPreview.kind === 'transfer' && parsedSmsPreview.fee > 0
+              existing.kind === 'transfer' && parsedSmsPreview.fee > 0
                 ? parsedSmsPreview.fee
                 : existing.transferFee,
             notes: nextNotes || existing.notes,

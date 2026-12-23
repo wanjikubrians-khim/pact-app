@@ -71,6 +71,16 @@ function sharesKeyword(titleA: string, titleB: string): boolean {
   return tokensA.some((tok) => lowerB.includes(tok));
 }
 
+function isReconcilableKind(existingKind: Transaction['kind'], candidateKind: Transaction['kind']): boolean {
+  if (existingKind === candidateKind) return true;
+  // Paying someone else's bank Paybill (e.g. Equity Bank) parses as a 'transfer'
+  // out of M-Pesa, while the manual debt/bill entry is an 'outflow'.
+  return (
+    (existingKind === 'outflow' && candidateKind === 'transfer') ||
+    (existingKind === 'transfer' && candidateKind === 'outflow')
+  );
+}
+
 export function findDuplicateTransaction(
   existing: Transaction[],
   candidate: {
@@ -102,11 +112,11 @@ export function findDuplicateTransaction(
   if (exact) return { match: exact, reason: 'exact' };
 
   // Reconciliation match:
-  // 1) Same kind + same principal amount + shared keyword (e.g. "Nick") within ±7 days
-  // 2) Same kind + same principal amount within ±2 days
+  // 1) Compatible kind + same principal amount + shared keyword (e.g. "Nick") within ±7 days
+  // 2) Compatible kind + same principal amount within ±2 days
   const sameAmountKeyword = existing.find(
     (t) =>
-      t.kind === candidate.kind &&
+      isReconcilableKind(t.kind, candidate.kind) &&
       Math.abs(t.amount - candidate.amount) < 0.01 &&
       daysApart(t.occurredOn, candidate.occurredOn) <= 7 &&
       sharesKeyword(t.title, candidate.title)
@@ -117,7 +127,7 @@ export function findDuplicateTransaction(
 
   const sameAmountNearby = existing.find(
     (t) =>
-      t.kind === candidate.kind &&
+      isReconcilableKind(t.kind, candidate.kind) &&
       Math.abs(t.amount - candidate.amount) < 0.01 &&
       daysApart(t.occurredOn, candidate.occurredOn) <= 2
   );
