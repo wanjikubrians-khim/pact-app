@@ -295,15 +295,31 @@ describe('Pact financial engine', () => {
     expect(cash.totalOutflows).toBe(2033);
   });
 
-  it('parses Safaricom M-Pesa sent and received SMS messages accurately', () => {
-    const sent = parseMpesaSms(
-      'SL92K8ABCD Confirmed. Ksh1,500.00 sent to NAIVAS SUPERMARKET on 21/12/26 at 4:15 PM. New M-PESA balance is Ksh3,467.00. Transaction cost, Ksh33.00.'
+  it('parses real Safaricom M-Pesa SMS including Ziidi in-app transfers and Naivas payments', () => {
+    const ziidiIn = parseMpesaSms(
+      'ULM246ZPTN Confirmed.You have received Ksh1,000.00 from ZIIDI on 22/12/26 5:10 PM. New M-PESA balance is Ksh3,300.37.'
     );
-    expect(sent?.kind).toBe('outflow');
-    expect(sent?.title).toBe('NAIVAS SUPERMARKET');
-    expect(sent?.amount).toBe(1533);
-    expect(sent?.fee).toBe(33);
-    expect(sent?.reference).toBe('SL92K8ABCD');
+    expect(ziidiIn?.kind).toBe('transfer');
+    expect(ziidiIn?.walletId).toBe('sub:w-mpesa:sub-ziidi');
+    expect(ziidiIn?.toWalletId).toBe('w-mpesa');
+    expect(ziidiIn?.amount).toBe(1000);
+    expect(ziidiIn?.occurredOn).toBe('2026-12-22');
+
+    const naivas = parseMpesaSms(
+      'ULM246ZLY0 Confirmed. Ksh2,222.00 paid to Naivas Rongai. on 22/12/26 at 5:17 PM.New M-PESA balance is Ksh1,078.37. Transaction cost, Ksh0.00.'
+    );
+    expect(naivas?.kind).toBe('outflow');
+    expect(naivas?.title).toBe('Naivas Rongai');
+    expect(naivas?.amount).toBe(2222);
+    expect(naivas?.walletId).toBe('w-mpesa');
+
+    const ziidiOut = parseMpesaSms(
+      'ULM246ZOQU Confirmed. Ksh222.20 sent to ZIIDI on 22/12/26 at 5:17 PM New M-PESA balance is Ksh856.17. Transaction cost, Ksh0.00.'
+    );
+    expect(ziidiOut?.kind).toBe('transfer');
+    expect(ziidiOut?.walletId).toBe('w-mpesa');
+    expect(ziidiOut?.toWalletId).toBe('sub:w-mpesa:sub-ziidi');
+    expect(ziidiOut?.amount).toBe(222.2);
 
     const received = parseMpesaSms(
       'SL93M4XYZZ Confirmed. You have received Ksh10,000.00 from NICK OCHIENG on 21/12/26 at 5:02 PM. New M-PESA balance is Ksh13,467.00.'

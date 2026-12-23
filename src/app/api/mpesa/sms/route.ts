@@ -42,7 +42,7 @@ export async function POST(request: Request) {
   }
 
   const now = new Date();
-  const occurredOn = now.toISOString().slice(0, 10);
+  const occurredOn = parsed.occurredOn ?? now.toISOString().slice(0, 10);
   const cycleKey = occurredOn.slice(0, 7);
 
   const txPayload = {
@@ -52,9 +52,11 @@ export async function POST(request: Request) {
     title: parsed.title,
     amount: parsed.amount,
     classification: parsed.classification,
-    status: parsed.kind === 'inflow' ? 'confirmed' : 'paid',
+    status: parsed.kind === 'outflow' ? 'paid' : 'confirmed',
     occurredOn,
-    walletId: 'w-mpesa',
+    walletId: parsed.walletId,
+    ...(parsed.toWalletId ? { toWalletId: parsed.toWalletId } : {}),
+    ...(parsed.kind === 'transfer' && parsed.fee > 0 ? { transferFee: parsed.fee } : {}),
     notes: parsed.notes ?? 'Auto-logged from M-Pesa SMS',
     reference: parsed.reference ?? '',
   };

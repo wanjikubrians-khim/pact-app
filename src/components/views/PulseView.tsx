@@ -559,6 +559,8 @@ export function PulseView({ onNavigate, onOpenWalletLedger, onOpenQuickLog }: Pu
           setAddingSub(false);
         };
 
+        const parsedSmsPreview = smsText.trim() ? parseMpesaSms(smsText) : null;
+
         const handleImportSms = () => {
           if (!liveWallet) return;
           const parsed = parseMpesaSms(smsText);
@@ -570,19 +572,28 @@ export function PulseView({ onNavigate, onOpenWalletLedger, onOpenQuickLog }: Pu
             });
             return;
           }
+          const occurredOn = parsed.occurredOn ?? new Date().toISOString().slice(0, 10);
           addTransaction({
-            cycleKey: activeCycle,
+            cycleKey: occurredOn.slice(0, 7) || activeCycle,
             kind: parsed.kind,
             title: parsed.title,
             amount: parsed.amount,
             classification: parsed.classification,
-            status: parsed.kind === 'inflow' ? 'confirmed' : 'paid',
-            occurredOn: new Date().toISOString().slice(0, 10),
-            walletId: liveWallet.id,
+            status: parsed.kind === 'outflow' ? 'paid' : 'confirmed',
+            occurredOn,
+            walletId: parsed.walletId,
+            toWalletId: parsed.toWalletId,
+            transferFee: parsed.kind === 'transfer' && parsed.fee > 0 ? parsed.fee : undefined,
             notes: parsed.notes,
           });
+          const actionLabel =
+            parsed.kind === 'transfer'
+              ? 'In-app transfer logged'
+              : parsed.kind === 'inflow'
+                ? 'Inflow logged'
+                : 'Outflow logged';
           toast({
-            title: 'M-Pesa SMS logged',
+            title: actionLabel,
             description: `${parsed.title} · ${formatCurrency(parsed.amount, currency)}`,
             tone: 'success',
           });
@@ -768,6 +779,33 @@ export function PulseView({ onNavigate, onOpenWalletLedger, onOpenQuickLog }: Pu
                               onChange={(e) => setSmsText(e.target.value)}
                               className="w-full px-3 py-2 text-xs bg-slate-50 rounded-xl focus:outline-none resize-none"
                             />
+                            {parsedSmsPreview && (
+                              <div className="px-3 py-2 rounded-xl bg-slate-50 flex items-center justify-between gap-2 text-xs">
+                                <div className="min-w-0">
+                                  <span
+                                    className={`inline-block text-[10px] font-bold uppercase px-1.5 py-0.5 rounded-full mr-1.5 ${
+                                      parsedSmsPreview.kind === 'transfer'
+                                        ? 'bg-indigo-50 text-indigo-700'
+                                        : parsedSmsPreview.kind === 'inflow'
+                                          ? 'bg-emerald-50 text-emerald-700'
+                                          : 'bg-slate-200 text-slate-700'
+                                    }`}
+                                  >
+                                    {parsedSmsPreview.kind === 'transfer'
+                                      ? 'Transfer'
+                                      : parsedSmsPreview.kind === 'inflow'
+                                        ? 'Added'
+                                        : 'Spent'}
+                                  </span>
+                                  <span className="font-semibold text-slate-900 truncate">
+                                    {parsedSmsPreview.title}
+                                  </span>
+                                </div>
+                                <span className="font-mono-num font-bold text-slate-900 shrink-0">
+                                  {formatCurrency(parsedSmsPreview.amount, currency)}
+                                </span>
+                              </div>
+                            )}
                             <div className="flex justify-end gap-2">
                               <button
                                 type="button"
@@ -781,7 +819,7 @@ export function PulseView({ onNavigate, onOpenWalletLedger, onOpenQuickLog }: Pu
                                 onClick={handleImportSms}
                                 className="px-3.5 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold"
                               >
-                                Auto-Log SMS
+                                Log SMS
                               </button>
                             </div>
                           </div>
