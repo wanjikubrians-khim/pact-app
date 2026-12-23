@@ -8,6 +8,7 @@ import {
   computeVisionSummary,
   computeWalletBalances,
   exportTransactionsToCsv,
+  findDuplicateTransaction,
   formatCurrency,
   makeSubEndpointId,
   parseCsvToTransactions,
@@ -380,5 +381,54 @@ describe('Pact financial engine', () => {
     expect(mpesa?.subBalances['sub-ziidi']).toBe(6000);
     expect(mpesa?.subSavingsTotal).toBe(6000);
     expect(mpesa?.balance).toBe(10000);
+  });
+
+  it('tracks cumulative transaction fees separately (15 x KES 50 = KES 750) and prevents duplicate entries', () => {
+    const empty = createEmptyPactState();
+    const txs: Transaction[] = Array.from({ length: 15 }, (_, i) => ({
+      id: `fee-tx-${i}`,
+      cycleKey: empty.settings.activeCycle,
+      kind: 'outflow',
+      title: `Payment ${i + 1}`,
+      amount: 1000,
+      fee: 50,
+      classification: 'essential',
+      status: 'paid',
+      occurredOn: '2026-12-22',
+      walletId: 'w-mpesa',
+      reference: `REF00000${i}`,
+    }));
+
+    const cash = computeCashSummary(txs, [], empty.settings);
+    expect(cash.totalFees).toBe(750);
+    expect(cash.feeCount).toBe(15);
+    expect(cash.totalOutflows).toBe(15750);
+
+    const wallets = computeWalletBalances(
+      empty.wallets.map((w) => (w.id === 'w-mpesa' ? { ...w, openingBalance: 20000 } : w)),
+      txs
+    );
+    const mpesa = wallets.items.find((i) => i.wallet.id === 'w-mpesa');
+    expect(mpesa?.liquidBalance).toBe(4250);
+
+    // Duplicate detection by M-Pesa ref and by identical bill/date/amount
+    expect(
+      findDuplicateTransaction(txs, {
+        kind: 'outflow',
+        title: 'Different title',
+        amount: 999,
+        occurredOn: '2026-12-23',
+        reference: 'REF000001',
+      })
+    ).not.toBeNull();
+
+    expect(
+      findDuplicateTransaction(txs, {
+        kind: 'outflow',
+        title: 'Payment 1',
+        amount: 1000,
+        occurredOn: '2026-12-22',
+      })
+    ).not.toBeNull();
   });
 });

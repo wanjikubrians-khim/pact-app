@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { ArrowLeftRight, Check, ChevronDown, ChevronRight, X } from 'lucide-react';
 import {
   computeWalletBalances,
+  findDuplicateTransaction,
   formatCurrency,
   makeSubEndpointId,
   resolveEndpointName,
@@ -28,6 +29,7 @@ const OUTFLOW_CLASSES: { value: TransactionClassification; label: string }[] = [
   { value: 'growth', label: 'Growth' },
   { value: 'savings', label: 'Savings' },
   { value: 'debt_repayment', label: 'Debt Payment' },
+  { value: 'fees', label: 'Fees & Charges' },
   { value: 'flex', label: 'Personal' },
 ];
 
@@ -44,7 +46,7 @@ export function QuickLogModal({
   initialToWalletId,
 }: QuickLogModalProps) {
   const { state, addTransaction } = usePact();
-  const { toast } = useFeedback();
+  const { toast, confirm } = useFeedback();
 
   const defaultFrom = initialWalletId ?? state.wallets[0]?.id ?? 'w-mpesa';
   const defaultTo =
@@ -136,7 +138,7 @@ export function QuickLogModal({
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const numericAmount = Number(amount);
     if (!Number.isFinite(numericAmount) || numericAmount <= 0) return;
@@ -158,6 +160,21 @@ export function QuickLogModal({
       const fee = Math.max(0, Number(transferFee) || 0);
       const label = title.trim() || `${fromName} to ${destName}`;
 
+      const dup = findDuplicateTransaction(state.transactions, {
+        kind: 'transfer',
+        title: label,
+        amount: numericAmount,
+        occurredOn,
+      });
+      if (dup) {
+        const proceed = await confirm({
+          title: 'Duplicate transfer detected',
+          description: `"${label}" for ${formatCurrency(numericAmount, state.settings.currency)} was already logged on ${occurredOn}. Record it again?`,
+          confirmLabel: 'Record Anyway',
+        });
+        if (!proceed) return;
+      }
+
       addTransaction({
         cycleKey: state.settings.activeCycle,
         kind: 'transfer',
@@ -174,11 +191,28 @@ export function QuickLogModal({
 
       toast({
         title: 'Transfer recorded',
-        description: `${fromName} to ${destName} · ${formatCurrency(numericAmount, state.settings.currency)}`,
+        description: `${fromName} to ${destName} · ${formatCurrency(numericAmount, state.settings.currency)}${fee > 0 ? ` (+${formatCurrency(fee, state.settings.currency)} fee)` : ''}`,
         tone: 'success',
       });
     } else {
       if (!title.trim()) return;
+      const fee = kind === 'outflow' ? Math.max(0, Number(transferFee) || 0) : 0;
+
+      const dup = findDuplicateTransaction(state.transactions, {
+        kind,
+        title: title.trim(),
+        amount: numericAmount,
+        occurredOn,
+      });
+      if (dup) {
+        const proceed = await confirm({
+          title: 'Possible duplicate entry',
+          description: `"${title.trim()}" (${formatCurrency(numericAmount, state.settings.currency)}) is already in your ledger for ${occurredOn}. Record it again?`,
+          confirmLabel: 'Record Anyway',
+        });
+        if (!proceed) return;
+      }
+
       addTransaction({
         cycleKey: state.settings.activeCycle,
         kind,
@@ -188,12 +222,13 @@ export function QuickLogModal({
         status,
         occurredOn,
         walletId: fromWallet?.id,
+        fee: fee > 0 ? fee : undefined,
         notes: notes.trim() || undefined,
       });
 
       toast({
         title: kind === 'inflow' ? 'Inflow recorded' : 'Outflow recorded',
-        description: `${title.trim()} (${fromWallet?.name ?? 'Wallet'}) · ${formatCurrency(numericAmount, state.settings.currency)}`,
+        description: `${title.trim()} (${fromWallet?.name ?? 'Wallet'}) · ${formatCurrency(numericAmount, state.settings.currency)}${fee > 0 ? ` (+${formatCurrency(fee, state.settings.currency)} fee)` : ''}`,
         tone: 'success',
       });
     }
@@ -444,13 +479,26 @@ export function QuickLogModal({
                 />
               </div>
 
-              <input
-                type="text"
-                placeholder="Note (optional)"
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                className="w-full px-3.5 py-2.5 text-sm bg-slate-50 rounded-xl text-slate-900 placeholder:text-slate-400 focus:outline-none"
-              />
+              <div className="grid grid-cols-2 gap-2">
+                {kind === 'outflow' && (
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    placeholder={`Tx fee (${state.settings.currency}, opt)`}
+                    value={transferFee}
+                    onChange={(e) => setTransferFee(e.target.value)}
+                    className="px-3.5 py-2.5 text-sm font-mono-num bg-slate-50 rounded-xl text-slate-900 placeholder:text-slate-400 focus:outline-none"
+                  />
+                )}
+                <input
+                  type="text"
+                  placeholder="Note (optional)"
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  className={`${kind === 'outflow' ? '' : 'col-span-2 '}px-3.5 py-2.5 text-sm bg-slate-50 rounded-xl text-slate-900 placeholder:text-slate-400 focus:outline-none`}
+                />
+              </div>
             </>
           )}
 

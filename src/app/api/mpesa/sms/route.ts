@@ -56,7 +56,11 @@ export async function POST(request: Request) {
     occurredOn,
     walletId: parsed.walletId,
     ...(parsed.toWalletId ? { toWalletId: parsed.toWalletId } : {}),
-    ...(parsed.kind === 'transfer' && parsed.fee > 0 ? { transferFee: parsed.fee } : {}),
+    ...(parsed.kind === 'transfer' && parsed.fee > 0
+      ? { transferFee: parsed.fee }
+      : parsed.fee > 0
+        ? { fee: parsed.fee }
+        : {}),
     notes: parsed.notes ?? 'Auto-logged from M-Pesa SMS',
     reference: parsed.reference ?? '',
   };

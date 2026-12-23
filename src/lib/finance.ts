@@ -35,10 +35,49 @@ export interface CashSummary {
   growthOutflows: number;
   savingsOutflows: number;
   flexOutflows: number;
+  totalFees: number;
+  feeCount: number;
   deferredOutflows: number;
   isSurvivalMode: boolean;
   dailySafeSpend: number;
   burnRatio: number;
+}
+
+export function getTransactionFee(tx: Transaction): number {
+  if (tx.classification === 'fees') return tx.amount;
+  return Number(((tx.fee ?? 0) + (tx.transferFee ?? 0)).toFixed(2));
+}
+
+export function findDuplicateTransaction(
+  existing: Transaction[],
+  candidate: {
+    kind: Transaction['kind'];
+    title: string;
+    amount: number;
+    occurredOn: string;
+    reference?: string;
+  }
+): Transaction | null {
+  const ref = candidate.reference?.trim().toUpperCase();
+  if (ref) {
+    const byRef = existing.find(
+      (t) =>
+        t.reference?.toUpperCase() === ref ||
+        (t.notes ?? '').toUpperCase().includes(ref)
+    );
+    if (byRef) return byRef;
+  }
+
+  const normTitle = candidate.title.trim().toLowerCase();
+  return (
+    existing.find(
+      (t) =>
+        t.kind === candidate.kind &&
+        t.occurredOn === candidate.occurredOn &&
+        Math.abs(t.amount - candidate.amount) < 0.01 &&
+        t.title.trim().toLowerCase() === normTitle
+    ) ?? null
+  );
 }
 
 export function computeCashSummary(
@@ -53,12 +92,21 @@ export function computeCashSummary(
     .reduce((sum, t) => sum + t.amount, 0);
 
   const realizedOutflows = cycleTx.filter((t) => t.kind === 'outflow' && t.status !== 'deferred');
+  const standaloneFees = realizedOutflows
+    .filter((t) => t.classification === 'fees')
+    .reduce((sum, t) => sum + t.amount, 0);
+  const embeddedOutflowFees = realizedOutflows
+    .filter((t) => t.classification !== 'fees')
+    .reduce((sum, t) => sum + (t.fee ?? 0), 0);
   const transferFees = cycleTx
-    .filter((t) => t.kind === 'transfer' && (t.transferFee ?? 0) > 0)
-    .reduce((sum, t) => sum + (t.transferFee ?? 0), 0);
-  const totalOutflows = Number(
-    (realizedOutflows.reduce((sum, t) => sum + t.amount, 0) + transferFees).toFixed(2)
-  );
+    .filter((t) => t.kind === 'transfer' && t.status !== 'deferred')
+    .reduce((sum, t) => sum + (t.transferFee ?? t.fee ?? 0), 0);
+
+  const totalFees = Number((standaloneFees + embeddedOutflowFees + transferFees).toFixed(2));
+  const feeCount = cycleTx.filter((t) => t.status !== 'deferred' && getTransactionFee(t) > 0).length;
+
+  const principalOutflows = realizedOutflows.reduce((sum, t) => sum + t.amount, 0);
+  const totalOutflows = Number((principalOutflows + embeddedOutflowFees + transferFees).toFixed(2));
 
   const byClass = (cls: Transaction['classification']) =>
     realizedOutflows.filter((t) => t.classification === cls).reduce((sum, t) => sum + t.amount, 0);
@@ -99,6 +147,8 @@ export function computeCashSummary(
     growthOutflows,
     savingsOutflows,
     flexOutflows,
+    totalFees,
+    feeCount,
     deferredOutflows,
     isSurvivalMode,
     dailySafeSpend,
@@ -183,9 +233,10 @@ export function computeWalletBalances(
     if (tx.kind === 'inflow') {
       endpointBalances[sourceId] = (endpointBalances[sourceId] ?? 0) + tx.amount;
     } else if (tx.kind === 'outflow') {
-      endpointBalances[sourceId] = (endpointBalances[sourceId] ?? 0) - tx.amount;
+      const fee = tx.classification === 'fees' ? 0 : (tx.fee ?? 0);
+      endpointBalances[sourceId] = (endpointBalances[sourceId] ?? 0) - (tx.amount + fee);
     } else if (tx.kind === 'transfer') {
-      const fee = tx.transferFee ?? 0;
+      const fee = tx.transferFee ?? tx.fee ?? 0;
       endpointBalances[sourceId] = (endpointBalances[sourceId] ?? 0) - (tx.amount + fee);
       const destId = resolveValidEndpoint(tx.toWalletId, tx.title);
       if (destId && destId in endpointBalances) {

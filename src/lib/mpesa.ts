@@ -139,7 +139,7 @@ export function parseMpesaSms(text: string): ParsedMpesaSms | null {
     return {
       kind: 'outflow',
       title: recipient,
-      amount: Number((principal + fee).toFixed(2)),
+      amount: principal,
       fee,
       classification: 'essential',
       walletId: 'w-mpesa',
@@ -232,8 +232,8 @@ export function parseMpesaSms(text: string): ParsedMpesaSms | null {
       return {
         kind: isInflow ? 'inflow' : 'outflow',
         title: isInflow ? 'M-Pesa Inflow' : 'M-Pesa Outflow',
-        amount: isInflow ? amount : Number((amount + fee).toFixed(2)),
-        fee,
+        amount,
+        fee: isInflow ? 0 : fee,
         classification: isInflow ? 'income' : 'essential',
         walletId: 'w-mpesa',
         occurredOn,

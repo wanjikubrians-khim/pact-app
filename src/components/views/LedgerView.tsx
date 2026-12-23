@@ -16,6 +16,7 @@ import {
   computeCashSummary,
   exportTransactionsToCsv,
   formatCurrency,
+  getTransactionFee,
   parseCsvToTransactions,
   parseSubEndpointId,
   resolveEndpointName,
@@ -44,7 +45,7 @@ export function LedgerView({ onOpenQuickLog, initialWalletFilter = 'all' }: Ledg
   const { currency, activeCycle, hideBalances } = state.settings;
 
   const [tab, setTab] = useState<'transactions' | 'bills'>('transactions');
-  const [kindFilter, setKindFilter] = useState<'all' | 'inflow' | 'outflow' | 'transfer'>('all');
+  const [kindFilter, setKindFilter] = useState<'all' | 'inflow' | 'outflow' | 'transfer' | 'fees'>('all');
   const [walletFilter, setWalletFilter] = useState<string>(initialWalletFilter);
   const [query, setQuery] = useState('');
 
@@ -75,7 +76,11 @@ export function LedgerView({ onOpenQuickLog, initialWalletFilter = 'all' }: Ledg
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return cycleTransactions.filter((tx) => {
-      if (kindFilter !== 'all' && tx.kind !== kindFilter) return false;
+      if (kindFilter === 'fees') {
+        if (getTransactionFee(tx) <= 0) return false;
+      } else if (kindFilter !== 'all' && tx.kind !== kindFilter) {
+        return false;
+      }
       if (walletFilter !== 'all') {
         const srcRaw = tx.walletId ?? state.wallets[0]?.id;
         const srcParent = parseSubEndpointId(srcRaw)?.walletId ?? srcRaw;
@@ -203,23 +208,36 @@ export function LedgerView({ onOpenQuickLog, initialWalletFilter = 'all' }: Ledg
 
       {tab === 'transactions' ? (
         <>
-          {/* Compact Summary Pill */}
-          <div className="bg-white rounded-[22px] border border-slate-200/70 shadow-xs px-4 py-3.5 grid grid-cols-3 gap-2 text-center">
+          {/* Compact Summary Pill with Dedicated Transaction Costs */}
+          <div className="bg-white rounded-[22px] border border-slate-200/70 shadow-xs px-3 py-3.5 grid grid-cols-4 gap-1 text-center">
             <div>
               <p className="text-[11px] text-slate-400">In</p>
-              <p className="font-mono-num text-sm font-semibold text-emerald-600 mt-0.5">
+              <p className="font-mono-num text-xs sm:text-sm font-semibold text-emerald-600 mt-0.5">
                 {mask(summary.totalInflows, true)}
               </p>
             </div>
-            <div className="border-x border-slate-100">
+            <div className="border-l border-slate-100">
               <p className="text-[11px] text-slate-400">Out</p>
-              <p className="font-mono-num text-sm font-semibold text-slate-900 mt-0.5">
+              <p className="font-mono-num text-xs sm:text-sm font-semibold text-slate-900 mt-0.5">
                 {mask(summary.totalOutflows, true)}
               </p>
             </div>
+            <button
+              type="button"
+              onClick={() => setKindFilter((k) => (k === 'fees' ? 'all' : 'fees'))}
+              className="border-x border-slate-100 hover:bg-amber-50/60 rounded-lg transition-colors"
+              title="Tap to filter all transactions with fees"
+            >
+              <p className="text-[11px] text-amber-600 font-medium">
+                Fees ({summary.feeCount})
+              </p>
+              <p className="font-mono-num text-xs sm:text-sm font-semibold text-amber-700 mt-0.5">
+                {mask(summary.totalFees, true)}
+              </p>
+            </button>
             <div>
               <p className="text-[11px] text-slate-400">Left</p>
-              <p className="font-mono-num text-sm font-semibold text-slate-900 mt-0.5">
+              <p className="font-mono-num text-xs sm:text-sm font-semibold text-slate-900 mt-0.5">
                 {mask(summary.cashInHand, true)}
               </p>
             </div>
@@ -267,16 +285,24 @@ export function LedgerView({ onOpenQuickLog, initialWalletFilter = 'all' }: Ledg
               />
             </div>
             <div className="inline-flex bg-white border border-slate-200/80 rounded-2xl p-1">
-              {(['all', 'inflow', 'outflow', 'transfer'] as const).map((k) => (
+              {(['all', 'inflow', 'outflow', 'transfer', 'fees'] as const).map((k) => (
                 <button
                   key={k}
                   type="button"
                   onClick={() => setKindFilter(k)}
-                  className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold ${
+                  className={`px-2 py-1.5 rounded-xl text-xs font-semibold ${
                     kindFilter === k ? 'bg-slate-900 text-white' : 'text-slate-500'
                   }`}
                 >
-                  {k === 'all' ? 'All' : k === 'inflow' ? 'In' : k === 'outflow' ? 'Out' : 'Move'}
+                  {k === 'all'
+                    ? 'All'
+                    : k === 'inflow'
+                      ? 'In'
+                      : k === 'outflow'
+                        ? 'Out'
+                        : k === 'transfer'
+                          ? 'Move'
+                          : 'Fees'}
                 </button>
               ))}
             </div>
@@ -328,18 +354,25 @@ export function LedgerView({ onOpenQuickLog, initialWalletFilter = 'all' }: Ledg
                       </div>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
-                      <p
-                        className={`font-mono-num text-sm font-semibold ${
-                          tx.kind === 'inflow'
-                            ? 'text-emerald-600'
-                            : tx.kind === 'transfer'
-                              ? 'text-indigo-600'
-                              : 'text-slate-900'
-                        }`}
-                      >
-                        {tx.kind === 'inflow' ? '+' : tx.kind === 'transfer' ? '' : '-'}
-                        {mask(tx.amount)}
-                      </p>
+                      <div className="text-right">
+                        <p
+                          className={`font-mono-num text-sm font-semibold ${
+                            tx.kind === 'inflow'
+                              ? 'text-emerald-600'
+                              : tx.kind === 'transfer'
+                                ? 'text-indigo-600'
+                                : 'text-slate-900'
+                          }`}
+                        >
+                          {tx.kind === 'inflow' ? '+' : tx.kind === 'transfer' ? '' : '-'}
+                          {mask(tx.amount)}
+                        </p>
+                        {getTransactionFee(tx) > 0 && tx.classification !== 'fees' && (
+                          <p className="text-[10px] font-mono-num text-amber-600">
+                            Fee {mask(getTransactionFee(tx))}
+                          </p>
+                        )}
+                      </div>
                       <button
                         type="button"
                         onClick={async () => {

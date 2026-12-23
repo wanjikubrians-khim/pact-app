@@ -27,6 +27,7 @@ export type TransactionClassification =
   | 'growth'
   | 'savings'
   | 'debt_repayment'
+  | 'fees'
   | 'flex';
 
 export type TransactionStatus = 'confirmed' | 'paid' | 'deferred' | 'active_debt';
@@ -42,7 +43,9 @@ export interface Transaction {
   occurredOn: string; // YYYY-MM-DD
   walletId?: string;
   toWalletId?: string;
+  fee?: number;
   transferFee?: number;
+  reference?: string;
   notes?: string;
 }
 

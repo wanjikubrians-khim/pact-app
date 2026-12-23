@@ -24,6 +24,7 @@ import {
   computeDebtSummary,
   computeResetSummary,
   computeWalletBalances,
+  findDuplicateTransaction,
   formatCurrency,
   makeSubEndpointId,
   parseSubEndpointId,
@@ -560,6 +561,15 @@ export function PulseView({ onNavigate, onOpenWalletLedger, onOpenQuickLog }: Pu
         };
 
         const parsedSmsPreview = smsText.trim() ? parseMpesaSms(smsText) : null;
+        const smsDuplicate = parsedSmsPreview
+          ? findDuplicateTransaction(state.transactions, {
+              kind: parsedSmsPreview.kind,
+              title: parsedSmsPreview.title,
+              amount: parsedSmsPreview.amount,
+              occurredOn: parsedSmsPreview.occurredOn ?? new Date().toISOString().slice(0, 10),
+              reference: parsedSmsPreview.reference,
+            })
+          : null;
 
         const handleImportSms = () => {
           if (!liveWallet) return;
@@ -573,6 +583,24 @@ export function PulseView({ onNavigate, onOpenWalletLedger, onOpenQuickLog }: Pu
             return;
           }
           const occurredOn = parsed.occurredOn ?? new Date().toISOString().slice(0, 10);
+          const dup = findDuplicateTransaction(state.transactions, {
+            kind: parsed.kind,
+            title: parsed.title,
+            amount: parsed.amount,
+            occurredOn,
+            reference: parsed.reference,
+          });
+          if (dup) {
+            toast({
+              title: 'Duplicate blocked',
+              description: parsed.reference
+                ? `M-Pesa Ref ${parsed.reference} is already in your ledger.`
+                : `"${parsed.title}" for ${formatCurrency(parsed.amount, currency)} is already recorded.`,
+              tone: 'warning',
+            });
+            return;
+          }
+
           addTransaction({
             cycleKey: occurredOn.slice(0, 7) || activeCycle,
             kind: parsed.kind,
@@ -583,7 +611,9 @@ export function PulseView({ onNavigate, onOpenWalletLedger, onOpenQuickLog }: Pu
             occurredOn,
             walletId: parsed.walletId,
             toWalletId: parsed.toWalletId,
+            fee: parsed.kind !== 'transfer' && parsed.fee > 0 ? parsed.fee : undefined,
             transferFee: parsed.kind === 'transfer' && parsed.fee > 0 ? parsed.fee : undefined,
+            reference: parsed.reference,
             notes: parsed.notes,
           });
           const actionLabel =
@@ -594,7 +624,7 @@ export function PulseView({ onNavigate, onOpenWalletLedger, onOpenQuickLog }: Pu
                 : 'Outflow logged';
           toast({
             title: actionLabel,
-            description: `${parsed.title} · ${formatCurrency(parsed.amount, currency)}`,
+            description: `${parsed.title} · ${formatCurrency(parsed.amount, currency)}${parsed.fee > 0 ? ` (+${formatCurrency(parsed.fee, currency)} fee)` : ''}`,
             tone: 'success',
           });
           setSmsText('');
@@ -780,30 +810,41 @@ export function PulseView({ onNavigate, onOpenWalletLedger, onOpenQuickLog }: Pu
                               className="w-full px-3 py-2 text-xs bg-slate-50 rounded-xl focus:outline-none resize-none"
                             />
                             {parsedSmsPreview && (
-                              <div className="px-3 py-2 rounded-xl bg-slate-50 flex items-center justify-between gap-2 text-xs">
-                                <div className="min-w-0">
-                                  <span
-                                    className={`inline-block text-[10px] font-bold uppercase px-1.5 py-0.5 rounded-full mr-1.5 ${
-                                      parsedSmsPreview.kind === 'transfer'
-                                        ? 'bg-indigo-50 text-indigo-700'
-                                        : parsedSmsPreview.kind === 'inflow'
-                                          ? 'bg-emerald-50 text-emerald-700'
-                                          : 'bg-slate-200 text-slate-700'
-                                    }`}
-                                  >
-                                    {parsedSmsPreview.kind === 'transfer'
-                                      ? 'Transfer'
-                                      : parsedSmsPreview.kind === 'inflow'
-                                        ? 'Added'
-                                        : 'Spent'}
-                                  </span>
-                                  <span className="font-semibold text-slate-900 truncate">
-                                    {parsedSmsPreview.title}
+                              <div className="px-3 py-2 rounded-xl bg-slate-50 space-y-1 text-xs">
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <span
+                                      className={`inline-block text-[10px] font-bold uppercase px-1.5 py-0.5 rounded-full mr-1.5 ${
+                                        smsDuplicate
+                                          ? 'bg-amber-100 text-amber-800'
+                                          : parsedSmsPreview.kind === 'transfer'
+                                            ? 'bg-indigo-50 text-indigo-700'
+                                            : parsedSmsPreview.kind === 'inflow'
+                                              ? 'bg-emerald-50 text-emerald-700'
+                                              : 'bg-slate-200 text-slate-700'
+                                      }`}
+                                    >
+                                      {smsDuplicate
+                                        ? 'Already Logged'
+                                        : parsedSmsPreview.kind === 'transfer'
+                                          ? 'Transfer'
+                                          : parsedSmsPreview.kind === 'inflow'
+                                            ? 'Added'
+                                            : 'Spent'}
+                                    </span>
+                                    <span className="font-semibold text-slate-900 truncate">
+                                      {parsedSmsPreview.title}
+                                    </span>
+                                  </div>
+                                  <span className="font-mono-num font-bold text-slate-900 shrink-0">
+                                    {formatCurrency(parsedSmsPreview.amount, currency)}
                                   </span>
                                 </div>
-                                <span className="font-mono-num font-bold text-slate-900 shrink-0">
-                                  {formatCurrency(parsedSmsPreview.amount, currency)}
-                                </span>
+                                {parsedSmsPreview.fee > 0 && (
+                                  <p className="text-[11px] font-mono-num text-amber-700">
+                                    Transaction cost: {formatCurrency(parsedSmsPreview.fee, currency)}
+                                  </p>
+                                )}
                               </div>
                             )}
                             <div className="flex justify-end gap-2">
