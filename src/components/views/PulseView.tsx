@@ -67,6 +67,7 @@ export function PulseView({ onNavigate, onOpenWalletLedger, onOpenQuickLog }: Pu
     updateWallet,
     deleteWallet,
     addTransaction,
+    updateTransaction,
   } = usePact();
   const { toast, confirm } = useFeedback();
   const { currency, daysLeftInCycle, activeCycle, hideBalances } = state.settings;
@@ -571,7 +572,39 @@ export function PulseView({ onNavigate, onOpenWalletLedger, onOpenQuickLog }: Pu
             })
           : null;
 
-        const handleImportSms = () => {
+        const handleLinkSmsToExisting = () => {
+          if (!parsedSmsPreview || !smsDuplicate) return;
+          const existing = smsDuplicate.match;
+          const nextNotes = [
+            existing.notes,
+            parsedSmsPreview.reference ? `Ref ${parsedSmsPreview.reference}` : null,
+            parsedSmsPreview.fee > 0 ? `Fee KES ${parsedSmsPreview.fee}` : null,
+          ]
+            .filter(Boolean)
+            .join(' · ');
+
+          updateTransaction(existing.id, {
+            reference: parsedSmsPreview.reference ?? existing.reference,
+            fee:
+              parsedSmsPreview.kind !== 'transfer' && parsedSmsPreview.fee > 0
+                ? parsedSmsPreview.fee
+                : existing.fee,
+            transferFee:
+              parsedSmsPreview.kind === 'transfer' && parsedSmsPreview.fee > 0
+                ? parsedSmsPreview.fee
+                : existing.transferFee,
+            notes: nextNotes || existing.notes,
+          });
+          toast({
+            title: 'Reconciled without double entry',
+            description: `Linked SMS${parsedSmsPreview.fee > 0 ? ` & KES ${parsedSmsPreview.fee} fee` : ''} to "${existing.title}".`,
+            tone: 'success',
+          });
+          setSmsText('');
+          setSmsOpen(false);
+        };
+
+        const handleImportSms = (forceNew = false) => {
           if (!liveWallet) return;
           const parsed = parseMpesaSms(smsText);
           if (!parsed || parsed.amount <= 0) {
@@ -590,12 +623,13 @@ export function PulseView({ onNavigate, onOpenWalletLedger, onOpenQuickLog }: Pu
             occurredOn,
             reference: parsed.reference,
           });
-          if (dup) {
+          if (dup && (dup.reason === 'reference' || !forceNew)) {
             toast({
-              title: 'Duplicate blocked',
-              description: parsed.reference
-                ? `M-Pesa Ref ${parsed.reference} is already in your ledger.`
-                : `"${parsed.title}" for ${formatCurrency(parsed.amount, currency)} is already recorded.`,
+              title: dup.reason === 'reference' ? 'Duplicate blocked' : 'Matches existing entry',
+              description:
+                dup.reason === 'reference'
+                  ? `M-Pesa Ref ${parsed.reference} is already in your ledger.`
+                  : `Matches "${dup.match.title}" (${formatCurrency(dup.match.amount, currency)}). Tap Link Ref & Fee instead.`,
               tone: 'warning',
             });
             return;
@@ -845,9 +879,14 @@ export function PulseView({ onNavigate, onOpenWalletLedger, onOpenQuickLog }: Pu
                                     Transaction cost: {formatCurrency(parsedSmsPreview.fee, currency)}
                                   </p>
                                 )}
+                                {smsDuplicate && (
+                                  <p className="text-[11px] text-amber-800 pt-0.5">
+                                    Matches &ldquo;{smsDuplicate.match.title}&rdquo; ({smsDuplicate.match.occurredOn})
+                                  </p>
+                                )}
                               </div>
                             )}
-                            <div className="flex justify-end gap-2">
+                            <div className="flex flex-wrap justify-end gap-2">
                               <button
                                 type="button"
                                 onClick={() => setSmsOpen(false)}
@@ -855,13 +894,33 @@ export function PulseView({ onNavigate, onOpenWalletLedger, onOpenQuickLog }: Pu
                               >
                                 Cancel
                               </button>
-                              <button
-                                type="button"
-                                onClick={handleImportSms}
-                                className="px-3.5 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold"
-                              >
-                                Log SMS
-                              </button>
+                              {smsDuplicate && smsDuplicate.reason !== 'reference' ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleImportSms(true)}
+                                    className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-semibold"
+                                  >
+                                    Log Separate
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={handleLinkSmsToExisting}
+                                    className="px-3.5 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold"
+                                  >
+                                    Link Ref & Fee
+                                  </button>
+                                </>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={smsDuplicate?.reason === 'reference'}
+                                  onClick={() => handleImportSms(false)}
+                                  className="px-3.5 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold disabled:opacity-40"
+                                >
+                                  Log SMS
+                                </button>
+                              )}
                             </div>
                           </div>
                         )}

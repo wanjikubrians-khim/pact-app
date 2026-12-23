@@ -428,7 +428,28 @@ describe('Pact financial engine', () => {
         title: 'Payment 1',
         amount: 1000,
         occurredOn: '2026-12-22',
-      })
-    ).not.toBeNull();
+      })?.reason
+    ).toBe('exact');
+
+    // Smart reconciliation: manual "Debt Payment — Nick (Personal Loan)" vs SMS "NICK OCHIENG" within ±2 days
+    const debtTx: Transaction = {
+      id: 'debt-nick-7k',
+      cycleKey: '2026-12',
+      kind: 'outflow',
+      title: 'Debt Payment — Nick (Personal Loan)',
+      amount: 7000,
+      classification: 'debt_repayment',
+      status: 'paid',
+      occurredOn: '2026-12-21',
+      walletId: 'w-mpesa',
+    };
+    const reconciled = findDuplicateTransaction([debtTx], {
+      kind: 'outflow',
+      title: 'NICK OCHIENG 0712345678',
+      amount: 7000,
+      occurredOn: '2026-12-22',
+    });
+    expect(reconciled?.reason).toBe('reconcile');
+    expect(reconciled?.match.id).toBe('debt-nick-7k');
   });
 });

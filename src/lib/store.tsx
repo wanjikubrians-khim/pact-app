@@ -48,6 +48,7 @@ interface PactContextValue {
   deleteWallet: (walletId: string) => void;
   // Transactions & Cycles
   addTransaction: (tx: Omit<Transaction, 'id'>) => void;
+  updateTransaction: (id: string, patch: Partial<Omit<Transaction, 'id'>>) => void;
   importTransactions: (txs: Omit<Transaction, 'id'>[]) => void;
   deleteTransaction: (id: string) => void;
   shiftActiveCycle: (deltaMonths: number) => void;
@@ -331,6 +332,16 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
       transactions: [{ ...tx, id: makeId('tx') }, ...prev.transactions],
     }));
   }, []);
+
+  const updateTransaction = useCallback(
+    (id: string, patch: Partial<Omit<Transaction, 'id'>>) => {
+      setState((prev) => ({
+        ...prev,
+        transactions: prev.transactions.map((t) => (t.id === id ? { ...t, ...patch } : t)),
+      }));
+    },
+    []
+  );
 
   const importTransactions = useCallback((txs: Omit<Transaction, 'id'>[]) => {
     if (txs.length === 0) return;
@@ -868,6 +879,7 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
       updateWallet,
       deleteWallet,
       addTransaction,
+      updateTransaction,
       importTransactions,
       deleteTransaction,
       shiftActiveCycle,
@@ -920,6 +932,7 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
       updateWallet,
       deleteWallet,
       addTransaction,
+      updateTransaction,
       importTransactions,
       deleteTransaction,
       shiftActiveCycle,

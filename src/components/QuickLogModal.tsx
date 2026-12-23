@@ -168,8 +168,8 @@ export function QuickLogModal({
       });
       if (dup) {
         const proceed = await confirm({
-          title: 'Duplicate transfer detected',
-          description: `"${label}" for ${formatCurrency(numericAmount, state.settings.currency)} was already logged on ${occurredOn}. Record it again?`,
+          title: 'Possible duplicate transfer',
+          description: `Matches "${dup.match.title}" (${formatCurrency(dup.match.amount, state.settings.currency)}) on ${dup.match.occurredOn}. Record it anyway?`,
           confirmLabel: 'Record Anyway',
         });
         if (!proceed) return;
@@ -207,7 +207,7 @@ export function QuickLogModal({
       if (dup) {
         const proceed = await confirm({
           title: 'Possible duplicate entry',
-          description: `"${title.trim()}" (${formatCurrency(numericAmount, state.settings.currency)}) is already in your ledger for ${occurredOn}. Record it again?`,
+          description: `Matches "${dup.match.title}" (${formatCurrency(dup.match.amount, state.settings.currency)}) on ${dup.match.occurredOn}. Record it anyway?`,
           confirmLabel: 'Record Anyway',
         });
         if (!proceed) return;

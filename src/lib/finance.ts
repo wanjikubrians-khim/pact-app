@@ -48,6 +48,29 @@ export function getTransactionFee(tx: Transaction): number {
   return Number(((tx.fee ?? 0) + (tx.transferFee ?? 0)).toFixed(2));
 }
 
+export interface DuplicateMatch {
+  match: Transaction;
+  reason: 'reference' | 'exact' | 'reconcile';
+}
+
+function daysApart(dateA: string, dateB: string): number {
+  const a = Date.parse(dateA);
+  const b = Date.parse(dateB);
+  if (Number.isNaN(a) || Number.isNaN(b)) return 999;
+  return Math.abs(Math.round((a - b) / (1000 * 60 * 60 * 24)));
+}
+
+function sharesKeyword(titleA: string, titleB: string): boolean {
+  const stop = new Set(['from', 'paid', 'debt', 'payment', 'personal', 'loan', 'mpesa', 'cash', 'bank']);
+  const tokensA = titleA
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 3 && !stop.has(w));
+  const lowerB = titleB.toLowerCase();
+  return tokensA.some((tok) => lowerB.includes(tok));
+}
+
 export function findDuplicateTransaction(
   existing: Transaction[],
   candidate: {
@@ -57,7 +80,7 @@ export function findDuplicateTransaction(
     occurredOn: string;
     reference?: string;
   }
-): Transaction | null {
+): DuplicateMatch | null {
   const ref = candidate.reference?.trim().toUpperCase();
   if (ref) {
     const byRef = existing.find(
@@ -65,19 +88,44 @@ export function findDuplicateTransaction(
         t.reference?.toUpperCase() === ref ||
         (t.notes ?? '').toUpperCase().includes(ref)
     );
-    if (byRef) return byRef;
+    if (byRef) return { match: byRef, reason: 'reference' };
   }
 
   const normTitle = candidate.title.trim().toLowerCase();
-  return (
-    existing.find(
-      (t) =>
-        t.kind === candidate.kind &&
-        t.occurredOn === candidate.occurredOn &&
-        Math.abs(t.amount - candidate.amount) < 0.01 &&
-        t.title.trim().toLowerCase() === normTitle
-    ) ?? null
+  const exact = existing.find(
+    (t) =>
+      t.kind === candidate.kind &&
+      t.occurredOn === candidate.occurredOn &&
+      Math.abs(t.amount - candidate.amount) < 0.01 &&
+      t.title.trim().toLowerCase() === normTitle
   );
+  if (exact) return { match: exact, reason: 'exact' };
+
+  // Reconciliation match:
+  // 1) Same kind + same principal amount + shared keyword (e.g. "Nick") within ±7 days
+  // 2) Same kind + same principal amount within ±2 days
+  const sameAmountKeyword = existing.find(
+    (t) =>
+      t.kind === candidate.kind &&
+      Math.abs(t.amount - candidate.amount) < 0.01 &&
+      daysApart(t.occurredOn, candidate.occurredOn) <= 7 &&
+      sharesKeyword(t.title, candidate.title)
+  );
+  if (sameAmountKeyword) {
+    return { match: sameAmountKeyword, reason: 'reconcile' };
+  }
+
+  const sameAmountNearby = existing.find(
+    (t) =>
+      t.kind === candidate.kind &&
+      Math.abs(t.amount - candidate.amount) < 0.01 &&
+      daysApart(t.occurredOn, candidate.occurredOn) <= 2
+  );
+  if (sameAmountNearby) {
+    return { match: sameAmountNearby, reason: 'reconcile' };
+  }
+
+  return null;
 }
 
 export function computeCashSummary(
