@@ -3,6 +3,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from './supabase/client';
+import { getLocalTimeHHMM } from './finance';
 import {
   createDefaultBankSubAccounts,
   createDefaultMpesaSubAccounts,
@@ -327,9 +328,18 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const addTransaction = useCallback((tx: Omit<Transaction, 'id'>) => {
+    const now = new Date();
     setState((prev) => ({
       ...prev,
-      transactions: [{ ...tx, id: makeId('tx') }, ...prev.transactions],
+      transactions: [
+        {
+          ...tx,
+          occurredTime: tx.occurredTime ?? getLocalTimeHHMM(now),
+          createdAt: tx.createdAt ?? now.toISOString(),
+          id: makeId('tx'),
+        },
+        ...prev.transactions,
+      ],
     }));
   }, []);
 
@@ -495,6 +505,8 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
           classification: 'debt_repayment',
           status: 'paid',
           occurredOn: occurredOn || new Date().toISOString().slice(0, 10),
+          occurredTime: getLocalTimeHHMM(),
+          createdAt: new Date().toISOString(),
           walletId: walletId ?? prev.wallets[0]?.id,
           notes: cleared ? 'Facility cleared in full.' : 'Partial debt reduction.',
         };
@@ -539,6 +551,8 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
             classification: 'debt_repayment',
             status: 'paid',
             occurredOn: payDate,
+            occurredTime: getLocalTimeHHMM(),
+            createdAt: new Date().toISOString(),
             walletId: sourceWallet,
             notes: cleared ? 'Batch wipeout — cleared in full.' : 'Batch debt payment.',
           });
@@ -668,6 +682,8 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
         classification: bill.classification,
         status: 'paid',
         occurredOn: new Date().toISOString().slice(0, 10),
+        occurredTime: getLocalTimeHHMM(),
+        createdAt: new Date().toISOString(),
         walletId: walletId ?? prev.wallets[0]?.id,
         notes: 'Logged from recurring commitment.',
       };
@@ -701,6 +717,8 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
           classification: b.classification,
           status: 'paid',
           occurredOn: today,
+          occurredTime: getLocalTimeHHMM(),
+          createdAt: new Date().toISOString(),
           walletId: sourceWallet,
           notes: 'Batch settled from monthly bills.',
         });
@@ -764,6 +782,8 @@ export function PactProvider({ children }: { children: React.ReactNode }) {
           classification: 'flex',
           status: 'paid',
           occurredOn: new Date().toISOString().slice(0, 10),
+        occurredTime: getLocalTimeHHMM(),
+        createdAt: new Date().toISOString(),
           notes: `Released from ${target.cooldownHours}h impulse cooldown.`,
         };
         return {

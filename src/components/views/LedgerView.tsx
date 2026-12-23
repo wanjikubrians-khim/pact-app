@@ -16,10 +16,12 @@ import {
   computeCashSummary,
   exportTransactionsToCsv,
   formatCurrency,
+  formatTransactionTimestamp,
   getTransactionFee,
   parseCsvToTransactions,
   parseSubEndpointId,
   resolveEndpointName,
+  sortTransactionsNewestFirst,
 } from '@/lib/finance';
 import { formatCycleLabel } from '@/lib/seed';
 import { usePact } from '@/lib/store';
@@ -69,7 +71,10 @@ export function LedgerView({ onOpenQuickLog, initialWalletFilter = 'all' }: Ledg
     hideBalances ? `${currency} •••••` : formatCurrency(amount, currency, compact);
 
   const cycleTransactions = useMemo(
-    () => state.transactions.filter((t) => t.cycleKey === activeCycle),
+    () =>
+      sortTransactionsNewestFirst(
+        state.transactions.filter((t) => t.cycleKey === activeCycle)
+      ),
     [state.transactions, activeCycle]
   );
 
@@ -349,7 +354,7 @@ export function LedgerView({ onOpenQuickLog, initialWalletFilter = 'all' }: Ledg
                           {tx.kind === 'transfer' && destLabel
                             ? `${wLabel ?? 'Wallet'} to ${destLabel}`
                             : wLabel ?? 'Wallet'}{' '}
-                          · <span className="font-mono-num">{tx.occurredOn}</span>
+                          · <span className="font-mono-num">{formatTransactionTimestamp(tx)}</span>
                         </p>
                       </div>
                     </div>

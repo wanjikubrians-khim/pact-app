@@ -9,6 +9,7 @@ export interface ParsedMpesaSms {
   walletId: string;
   toWalletId?: string;
   occurredOn?: string; // YYYY-MM-DD
+  occurredTime?: string; // HH:MM (24-hour)
   reference?: string;
   newBalance?: number;
   notes?: string;
@@ -28,6 +29,21 @@ function parseMpesaDate(text: string): string | undefined {
   const month = m[2].padStart(2, '0');
   const year = m[3].length === 2 ? `20${m[3]}` : m[3];
   return `${year}-${month}-${day}`;
+}
+
+function parseMpesaTime(text: string): string | undefined {
+  // Matches "on 22/12/26 5:10 PM", "on 22/12/26 at 5:17 PM", or "at 17:10"
+  const m = text.match(
+    /(?:on\s+\d{1,2}\/\d{1,2}\/\d{2,4}\s+(?:at\s+)?|at\s+)(\d{1,2}):(\d{2})\s*(AM|PM)?/i
+  );
+  if (!m) return undefined;
+  let hours = Number(m[1]);
+  const minutes = m[2].padStart(2, '0');
+  const meridiem = m[3]?.toUpperCase();
+  if (meridiem === 'PM' && hours < 12) hours += 12;
+  if (meridiem === 'AM' && hours === 12) hours = 0;
+  if (hours < 0 || hours > 23) return undefined;
+  return `${String(hours).padStart(2, '0')}:${minutes}`;
 }
 
 function matchInternalEndpoint(counterparty: string): { endpointId: string; label: string } | null {
@@ -66,6 +82,7 @@ export function parseMpesaSms(text: string): ParsedMpesaSms | null {
   const balMatch = clean.match(/New M-PESA balance is\s*Ksh\.?\s*([\d,]+(?:\.\d{1,2})?)/i);
   const newBalance = balMatch ? parseKshAmount(balMatch[1]) : undefined;
   const occurredOn = parseMpesaDate(clean);
+  const occurredTime = parseMpesaTime(clean);
 
   const buildNotes = (extra?: string) =>
     [reference ? `Ref ${reference}` : null, fee > 0 ? `Fee KES ${fee}` : null, extra ?? null]
@@ -91,6 +108,7 @@ export function parseMpesaSms(text: string): ParsedMpesaSms | null {
         walletId: internal.endpointId,
         toWalletId: 'w-mpesa',
         occurredOn,
+        occurredTime,
         reference,
         newBalance,
         notes: buildNotes(),
@@ -105,6 +123,7 @@ export function parseMpesaSms(text: string): ParsedMpesaSms | null {
       classification: 'income',
       walletId: 'w-mpesa',
       occurredOn,
+      occurredTime,
       reference,
       newBalance,
       notes: buildNotes(),
@@ -130,6 +149,7 @@ export function parseMpesaSms(text: string): ParsedMpesaSms | null {
         walletId: 'w-mpesa',
         toWalletId: internal.endpointId,
         occurredOn,
+        occurredTime,
         reference,
         newBalance,
         notes: buildNotes(),
@@ -144,6 +164,7 @@ export function parseMpesaSms(text: string): ParsedMpesaSms | null {
       classification: 'essential',
       walletId: 'w-mpesa',
       occurredOn,
+      occurredTime,
       reference,
       newBalance,
       notes: buildNotes(),
@@ -164,6 +185,7 @@ export function parseMpesaSms(text: string): ParsedMpesaSms | null {
       walletId: 'sub:w-mpesa:sub-mshwari',
       toWalletId: 'w-mpesa',
       occurredOn,
+      occurredTime,
       reference,
       newBalance,
       notes: buildNotes(),
@@ -182,6 +204,7 @@ export function parseMpesaSms(text: string): ParsedMpesaSms | null {
       walletId: 'w-mpesa',
       toWalletId: 'w-cash',
       occurredOn,
+      occurredTime,
       reference,
       newBalance,
       notes: buildNotes(withdrawMatch[2].trim()),
@@ -200,6 +223,7 @@ export function parseMpesaSms(text: string): ParsedMpesaSms | null {
       walletId: 'w-cash',
       toWalletId: 'w-mpesa',
       occurredOn,
+      occurredTime,
       reference,
       newBalance,
       notes: buildNotes('Agent deposit'),
@@ -217,6 +241,7 @@ export function parseMpesaSms(text: string): ParsedMpesaSms | null {
       classification: 'essential',
       walletId: 'w-mpesa',
       occurredOn,
+      occurredTime,
       reference,
       newBalance,
       notes: buildNotes(),
@@ -237,6 +262,7 @@ export function parseMpesaSms(text: string): ParsedMpesaSms | null {
         classification: isInflow ? 'income' : 'essential',
         walletId: 'w-mpesa',
         occurredOn,
+        occurredTime,
         reference,
         newBalance,
         notes: buildNotes(),

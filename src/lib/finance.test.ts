@@ -10,8 +10,10 @@ import {
   exportTransactionsToCsv,
   findDuplicateTransaction,
   formatCurrency,
+  formatTransactionTimestamp,
   makeSubEndpointId,
   parseCsvToTransactions,
+  sortTransactionsNewestFirst,
 } from './finance';
 import { createEmptyPactState, shiftCycleKey } from './seed';
 import { parseMpesaSms } from './mpesa';
@@ -461,5 +463,58 @@ describe('Pact financial engine', () => {
     });
     expect(bankPaybillReconciled?.reason).toBe('reconcile');
     expect(bankPaybillReconciled?.match.id).toBe('debt-nick-7k');
+  });
+
+  it('extracts M-Pesa SMS times and sorts transactions newest date & time first', () => {
+    const sms1 = parseMpesaSms(
+      'ULM246ZPTN Confirmed.You have received Ksh1,000.00 from ZIIDI on 22/12/26 5:10 PM. New M-PESA balance is Ksh3,300.37.'
+    );
+    const sms2 = parseMpesaSms(
+      'ULM246ZLY0 Confirmed. Ksh2,222.00 paid to Naivas Rongai. on 22/12/26 at 5:17 PM.New M-PESA balance is Ksh1,078.37.'
+    );
+    expect(sms1?.occurredTime).toBe('17:10');
+    expect(sms2?.occurredTime).toBe('17:17');
+    expect(formatTransactionTimestamp({ occurredOn: '2026-12-22', occurredTime: '17:17' })).toBe(
+      '2026-12-22 · 5:17 PM'
+    );
+    expect(formatTransactionTimestamp({ occurredOn: '2026-12-22' })).toBe('2026-12-22');
+
+    const unsorted: Transaction[] = [
+      {
+        id: 't1',
+        cycleKey: '2026-12',
+        kind: 'outflow',
+        title: 'Yesterday',
+        amount: 500,
+        classification: 'essential',
+        status: 'paid',
+        occurredOn: '2026-12-21',
+        occurredTime: '20:00',
+      },
+      {
+        id: 't2',
+        cycleKey: '2026-12',
+        kind: 'transfer',
+        title: 'Ziidi 5:10 PM',
+        amount: 1000,
+        classification: 'savings',
+        status: 'confirmed',
+        occurredOn: '2026-12-22',
+        occurredTime: '17:10',
+      },
+      {
+        id: 't3',
+        cycleKey: '2026-12',
+        kind: 'outflow',
+        title: 'Naivas 5:17 PM',
+        amount: 2222,
+        classification: 'essential',
+        status: 'paid',
+        occurredOn: '2026-12-22',
+        occurredTime: '17:17',
+      },
+    ];
+    const sorted = sortTransactionsNewestFirst(unsorted);
+    expect(sorted.map((t) => t.id)).toEqual(['t3', 't2', 't1']);
   });
 });

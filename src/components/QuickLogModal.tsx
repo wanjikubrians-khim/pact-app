@@ -6,6 +6,7 @@ import {
   computeWalletBalances,
   findDuplicateTransaction,
   formatCurrency,
+  getLocalTimeHHMM,
   makeSubEndpointId,
   resolveEndpointName,
 } from '@/lib/finance';
@@ -61,6 +62,7 @@ export function QuickLogModal({
   const [classification, setClassification] = useState<TransactionClassification>('essential');
   const [status, setStatus] = useState<TransactionStatus>('paid');
   const [occurredOn, setOccurredOn] = useState(() => new Date().toISOString().slice(0, 10));
+  const [occurredTime, setOccurredTime] = useState(() => getLocalTimeHHMM());
   const [notes, setNotes] = useState('');
   const [openPicker, setOpenPicker] = useState<'from' | 'to' | null>(null);
   const [expandedGroup, setExpandedGroup] = useState<string>('wallets');
@@ -69,6 +71,7 @@ export function QuickLogModal({
     if (!open) return;
     setKind(initialKind);
     setOpenPicker(null);
+    setOccurredTime(getLocalTimeHHMM());
     const nextFrom = initialWalletId ?? state.wallets[0]?.id ?? 'w-mpesa';
     const parentMpesa = state.wallets.find((w) => w.id === nextFrom && w.type === 'mpesa');
     const firstMpesaSub = parentMpesa?.subAccounts?.find((s) => s.kind !== 'loan');
@@ -183,6 +186,7 @@ export function QuickLogModal({
         classification: 'savings',
         status: 'confirmed',
         occurredOn,
+        occurredTime,
         walletId,
         toWalletId,
         transferFee: fee > 0 ? fee : undefined,
@@ -221,6 +225,7 @@ export function QuickLogModal({
         classification,
         status,
         occurredOn,
+        occurredTime,
         walletId: fromWallet?.id,
         fee: fee > 0 ? fee : undefined,
         notes: notes.trim() || undefined,
@@ -407,6 +412,20 @@ export function QuickLogModal({
               )}
               <div className="grid grid-cols-2 gap-2">
                 <input
+                  type="date"
+                  value={occurredOn}
+                  onChange={(e) => setOccurredOn(e.target.value)}
+                  className="px-3.5 py-2.5 text-sm font-mono-num bg-slate-50 rounded-xl focus:outline-none"
+                />
+                <input
+                  type="time"
+                  value={occurredTime}
+                  onChange={(e) => setOccurredTime(e.target.value)}
+                  className="px-3.5 py-2.5 text-sm font-mono-num bg-slate-50 rounded-xl focus:outline-none"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <input
                   type="number"
                   min="0"
                   step="0.01"
@@ -416,19 +435,13 @@ export function QuickLogModal({
                   className="px-3.5 py-2.5 text-sm font-mono-num bg-slate-50 rounded-xl focus:outline-none"
                 />
                 <input
-                  type="date"
-                  value={occurredOn}
-                  onChange={(e) => setOccurredOn(e.target.value)}
-                  className="px-3 py-2.5 text-sm font-mono-num bg-slate-50 rounded-xl focus:outline-none"
+                  type="text"
+                  placeholder="Note (optional)"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  className="px-3.5 py-2.5 text-sm bg-slate-50 rounded-xl focus:outline-none"
                 />
               </div>
-              <input
-                type="text"
-                placeholder="Note (optional, e.g. ATM withdrawal)"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                className="w-full px-3.5 py-2.5 text-sm bg-slate-50 rounded-xl focus:outline-none"
-              />
             </div>
           ) : (
             <>
@@ -460,24 +473,30 @@ export function QuickLogModal({
               />
 
               <div className="grid grid-cols-2 gap-2">
-                <select
-                  value={classification}
-                  onChange={(e) => setClassification(e.target.value as TransactionClassification)}
-                  className="px-3 py-2.5 text-sm bg-slate-50 rounded-xl text-slate-900 focus:outline-none"
-                >
-                  {classOptions.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
                 <input
                   type="date"
                   value={occurredOn}
                   onChange={(e) => setOccurredOn(e.target.value)}
                   className="px-3 py-2.5 text-sm font-mono-num bg-slate-50 rounded-xl text-slate-900 focus:outline-none"
                 />
+                <input
+                  type="time"
+                  value={occurredTime}
+                  onChange={(e) => setOccurredTime(e.target.value)}
+                  className="px-3 py-2.5 text-sm font-mono-num bg-slate-50 rounded-xl text-slate-900 focus:outline-none"
+                />
               </div>
+              <select
+                value={classification}
+                onChange={(e) => setClassification(e.target.value as TransactionClassification)}
+                className="w-full px-3 py-2.5 text-sm bg-slate-50 rounded-xl text-slate-900 focus:outline-none"
+              >
+                {classOptions.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
 
               <div className="grid grid-cols-2 gap-2">
                 {kind === 'outflow' && (

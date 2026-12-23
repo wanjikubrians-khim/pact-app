@@ -43,6 +43,39 @@ export interface CashSummary {
   burnRatio: number;
 }
 
+export function getLocalTimeHHMM(date = new Date()): string {
+  const h = String(date.getHours()).padStart(2, '0');
+  const m = String(date.getMinutes()).padStart(2, '0');
+  return `${h}:${m}`;
+}
+
+export function formatTransactionTimestamp(
+  tx: Pick<Transaction, 'occurredOn' | 'occurredTime'>
+): string {
+  if (!tx.occurredTime) return tx.occurredOn;
+  const m = tx.occurredTime.match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return tx.occurredOn;
+  const h24 = Number(m[1]);
+  const mins = m[2];
+  const suffix = h24 >= 12 ? 'PM' : 'AM';
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  return `${tx.occurredOn} · ${h12}:${mins} ${suffix}`;
+}
+
+export function sortTransactionsNewestFirst(txs: Transaction[]): Transaction[] {
+  return [...txs].sort((a, b) => {
+    const dateCmp = b.occurredOn.localeCompare(a.occurredOn);
+    if (dateCmp !== 0) return dateCmp;
+    const timeA = a.occurredTime ?? '';
+    const timeB = b.occurredTime ?? '';
+    if (timeA !== timeB) return timeB.localeCompare(timeA);
+    const createdA = a.createdAt ?? '';
+    const createdB = b.createdAt ?? '';
+    if (createdA !== createdB) return createdB.localeCompare(createdA);
+    return b.id.localeCompare(a.id);
+  });
+}
+
 export function getTransactionFee(tx: Transaction): number {
   if (tx.classification === 'fees') return tx.amount;
   return Number(((tx.fee ?? 0) + (tx.transferFee ?? 0)).toFixed(2));

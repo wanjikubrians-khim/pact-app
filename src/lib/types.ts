@@ -41,6 +41,8 @@ export interface Transaction {
   classification: TransactionClassification;
   status: TransactionStatus;
   occurredOn: string; // YYYY-MM-DD
+  occurredTime?: string; // HH:MM (24-hour local)
+  createdAt?: string; // ISO timestamp tie-breaker
   walletId?: string;
   toWalletId?: string;
   fee?: number;

@@ -43,6 +43,9 @@ export async function POST(request: Request) {
 
   const now = new Date();
   const occurredOn = parsed.occurredOn ?? now.toISOString().slice(0, 10);
+  const occurredTime =
+    parsed.occurredTime ??
+    `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   const cycleKey = occurredOn.slice(0, 7);
 
   const txPayload = {
@@ -54,6 +57,8 @@ export async function POST(request: Request) {
     classification: parsed.classification,
     status: parsed.kind === 'outflow' ? 'paid' : 'confirmed',
     occurredOn,
+    occurredTime,
+    createdAt: now.toISOString(),
     walletId: parsed.walletId,
     ...(parsed.toWalletId ? { toWalletId: parsed.toWalletId } : {}),
     ...(parsed.kind === 'transfer' && parsed.fee > 0

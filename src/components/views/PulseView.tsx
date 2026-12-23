@@ -26,9 +26,11 @@ import {
   computeWalletBalances,
   findDuplicateTransaction,
   formatCurrency,
+  formatTransactionTimestamp,
   makeSubEndpointId,
   parseSubEndpointId,
   resolveEndpointName,
+  sortTransactionsNewestFirst,
 } from '@/lib/finance';
 import { parseMpesaSms } from '@/lib/mpesa';
 import { usePact } from '@/lib/store';
@@ -78,7 +80,10 @@ export function PulseView({ onNavigate, onOpenWalletLedger, onOpenQuickLog }: Pu
   const walletSummary = computeWalletBalances(state.wallets, state.transactions);
 
   const recentTx = useMemo(
-    () => state.transactions.filter((t) => t.cycleKey === activeCycle).slice(0, 5),
+    () =>
+      sortTransactionsNewestFirst(
+        state.transactions.filter((t) => t.cycleKey === activeCycle)
+      ).slice(0, 5),
     [state.transactions, activeCycle]
   );
 
@@ -373,7 +378,7 @@ export function PulseView({ onNavigate, onOpenWalletLedger, onOpenQuickLog }: Pu
                         {tx.kind === 'transfer' && destLabel
                           ? `${wLabel ?? 'Wallet'} to ${destLabel}`
                           : wLabel ?? 'Wallet'}{' '}
-                        · <span className="font-mono-num">{tx.occurredOn}</span>
+                        · <span className="font-mono-num">{formatTransactionTimestamp(tx)}</span>
                       </p>
                     </div>
                   </div>
@@ -500,14 +505,14 @@ export function PulseView({ onNavigate, onOpenWalletLedger, onOpenQuickLog }: Pu
         const supportsSubAccounts =
           liveWallet?.type === 'mpesa' || liveWallet?.type === 'bank';
         const walletTx = liveWallet
-          ? state.transactions
-              .filter((tx) => {
+          ? sortTransactionsNewestFirst(
+              state.transactions.filter((tx) => {
                 const srcRaw = tx.walletId ?? state.wallets[0]?.id;
                 const srcParent = parseSubEndpointId(srcRaw)?.walletId ?? srcRaw;
                 const dstParent = parseSubEndpointId(tx.toWalletId)?.walletId ?? tx.toWalletId;
                 return srcParent === liveWallet.id || dstParent === liveWallet.id;
               })
-              .slice(0, 6)
+            ).slice(0, 6)
           : [];
 
         const fulizaDebt = state.debts.find(
@@ -585,6 +590,7 @@ export function PulseView({ onNavigate, onOpenWalletLedger, onOpenQuickLog }: Pu
 
           updateTransaction(existing.id, {
             reference: parsedSmsPreview.reference ?? existing.reference,
+            occurredTime: parsedSmsPreview.occurredTime ?? existing.occurredTime,
             fee:
               existing.kind !== 'transfer' && parsedSmsPreview.fee > 0
                 ? parsedSmsPreview.fee
@@ -643,6 +649,7 @@ export function PulseView({ onNavigate, onOpenWalletLedger, onOpenQuickLog }: Pu
             classification: parsed.classification,
             status: parsed.kind === 'outflow' ? 'paid' : 'confirmed',
             occurredOn,
+            occurredTime: parsed.occurredTime,
             walletId: parsed.walletId,
             toWalletId: parsed.toWalletId,
             fee: parsed.kind !== 'transfer' && parsed.fee > 0 ? parsed.fee : undefined,
@@ -1055,8 +1062,8 @@ export function PulseView({ onNavigate, onOpenWalletLedger, onOpenQuickLog }: Pu
 
                           const subNameLower = activeSub.name.toLowerCase();
                           const subFirstWord = subNameLower.split(/\s+/)[0];
-                          const subHistory = state.transactions
-                            .filter((tx) => {
+                          const subHistory = sortTransactionsNewestFirst(
+                            state.transactions.filter((tx) => {
                               if (tx.walletId === subEp || tx.toWalletId === subEp) return true;
                               // Also match orphaned transfers by sub-account name (e.g. "Ziidi mmf")
                               const srcSub = parseSubEndpointId(tx.walletId);
@@ -1074,7 +1081,7 @@ export function PulseView({ onNavigate, onOpenWalletLedger, onOpenQuickLog }: Pu
                               }
                               return false;
                             })
-                            .slice(0, 8);
+                          ).slice(0, 8);
 
                           return (
                             <div
@@ -1163,7 +1170,7 @@ export function PulseView({ onNavigate, onOpenWalletLedger, onOpenQuickLog }: Pu
                                                   {tx.title}
                                                 </p>
                                                 <p className="text-[10px] font-mono-num text-slate-400">
-                                                  {tx.occurredOn}
+                                                  {formatTransactionTimestamp(tx)}
                                                 </p>
                                               </div>
                                               <span
@@ -1259,7 +1266,7 @@ export function PulseView({ onNavigate, onOpenWalletLedger, onOpenQuickLog }: Pu
                                     {tx.title}
                                   </p>
                                   <p className="text-[11px] font-mono-num text-slate-400">
-                                    {tx.occurredOn}
+                                    {formatTransactionTimestamp(tx)}
                                   </p>
                                 </div>
                                 <p
